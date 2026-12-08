@@ -4,6 +4,7 @@ import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { UserStatus } from '../generated/prisma/enums.js';
 import type { JwtPayload } from '../common/types/jwt-payload.js';
+import { isSuperAdminEmail } from '../common/super-admin.js';
 
 const ME_SELECT = {
   id: true,
@@ -73,7 +74,9 @@ export class AuthService {
   }
 
   async me(userId: string) {
-    return this.prisma.user.findUnique({ where: { id: userId }, select: ME_SELECT });
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: ME_SELECT });
+    // isSuperAdmin: frontend hiện nút Xoá tài khoản (backend vẫn kiểm tra lại khi xoá).
+    return user && { ...user, isSuperAdmin: isSuperAdminEmail(user.email) };
   }
 
   async updateNotificationSettings(

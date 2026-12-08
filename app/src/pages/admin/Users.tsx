@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { EnvelopeSimple, Key, Plus } from "@phosphor-icons/react";
+import { EnvelopeSimple, Key, Plus, Trash } from "@phosphor-icons/react";
 import { Badge } from "../../components/ui/Badge";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
 import { Pagination, DEFAULT_PAGE_SIZE_OPTIONS } from "../../components/ui/Pagination";
-import { roleLabels } from "../../lib/session";
+import { roleLabels, useSession } from "../../lib/session";
 import { useUsers } from "../../lib/hooks";
-import { usersApi, ApiError } from "../../lib/api";
+import { usersApi, ApiError, type UserOwnedDataCounts } from "../../lib/api";
 import type { AppUser, Role } from "../../lib/types";
 
 const roleTone: Record<Role, "ink" | "blue" | "green" | "yellow"> = {
@@ -22,8 +22,62 @@ const statusLabel: Record<AppUser["status"], string> = {
   disabled: "Đã khoá",
 };
 
+const OWNED_DATA_LABELS: [keyof UserOwnedDataCounts, string][] = [
+  ["leads", "lead"],
+  ["orders", "đơn hàng"],
+  ["tickets", "ticket"],
+  ["ticketComments", "bình luận ticket"],
+  ["ticketImages", "ảnh ticket"],
+  ["leadActivities", "lần chăm sóc khách"],
+  ["reminders", "lịch nhắc"],
+  ["auditLogs", "dòng lịch sử sửa"],
+];
+
 export function AdminUsers() {
   const { users, loading, reload } = useUsers();
+  const { currentUser } = useSession();
+  const canDelete = !!currentUser?.isSuperAdmin;
+
+  const [deleteFor, setDeleteFor] = useState<AppUser | null>(null);
+  const [ownedData, setOwnedData] = useState<UserOwnedDataCounts | null>(null);
+  const [transferToId, setTransferToId] = useState("");
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const hasOwnedData = !!ownedData && Object.values(ownedData).some((n) => n > 0);
+  // Ưu tiên người cùng vai trò lên đầu (VD xoá sales thì chuyển lead cho sales khác).
+  const transferCandidates = deleteFor
+    ? users
+        .filter((u) => u.id !== deleteFor.id && u.status !== "disabled")
+        .sort((a, b) => Number(b.role === deleteFor.role) - Number(a.role === deleteFor.role))
+    : [];
+
+  async function openDelete(u: AppUser) {
+    setDeleteFor(u);
+    setOwnedData(null);
+    setTransferToId("");
+    setDeleteError(null);
+    try {
+      setOwnedData(await usersApi.deletePreview(u.id));
+    } catch (err) {
+      setDeleteError(err instanceof ApiError ? err.message : "Không tải được dữ liệu của tài khoản này.");
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleteFor || !ownedData) return;
+    if (hasOwnedData && !transferToId) return setDeleteError("Hãy chọn người nhận lại dữ liệu.");
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await usersApi.remove(deleteFor.id, hasOwnedData ? transferToId : undefined);
+      setDeleteFor(null);
+      reload();
+    } catch (err) {
+      setDeleteError(err instanceof ApiError ? err.message : "Không xoá được tài khoản.");
+    } finally {
+      setDeleting(false);
+    }
+  }
   const [showInvite, setShowInvite] = useState(false);
   const [form, setForm] = useState({
     name: "",
@@ -212,6 +266,15 @@ export function AdminUsers() {
                         <Key size={14} />
                         Đặt lại MK
                       </button>
+                      {canDelete && u.id !== currentUser?.id && (
+                        <button
+                          onClick={() => openDelete(u)}
+                          className="ml-4 inline-flex items-center gap-1.5 text-xs font-medium text-pale-red-ink hover:text-ink"
+                        >
+                          <Trash size={14} />
+                          Xoá
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -338,6 +401,63 @@ export function AdminUsers() {
               </button>
             </div>
           )}
+        </Modal>
+      )}
+
+      {deleteFor && (
+        <Modal title={`Xoá tài khoản — ${deleteFor.name}`} onClose={() => !deleting && setDeleteFor(null)}>
+          <div className="flex flex-col gap-3 text-sm">
+            <p className="text-ink-soft">
+              Tài khoản <span className="font-medium">{deleteFor.email}</span> sẽ bị xoá vĩnh viễn và không đăng nhập
+              được nữa. Nếu chỉ muốn tạm chặn, hãy đổi trạng thái sang <span className="font-medium">Đã khoá</span>.
+            </p>
+
+            {!ownedData && !deleteError && <p className="text-muted">Đang kiểm tra dữ liệu của tài khoản...</p>}
+
+            {ownedData && hasOwnedData && (
+              <>
+                <div className="rounded-lg bg-pale-yellow p-3 text-pale-yellow-ink">
+                  <p>Dữ liệu sẽ được chuyển cho người nhận:</p>
+                  <ul className="mt-1 list-inside list-disc">
+                    {OWNED_DATA_LABELS.filter(([k]) => ownedData[k] > 0).map(([k, label]) => (
+                      <li key={k}>
+                        {ownedData[k]} {label}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-medium uppercase tracking-wider text-muted">Chuyển dữ liệu cho</span>
+                  <select
+                    value={transferToId}
+                    onChange={(e) => setTransferToId(e.target.value)}
+                    className="rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-ink"
+                  >
+                    <option value="">— Chọn người nhận —</option>
+                    {transferCandidates.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} · {roleLabels[u.role]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+
+            {ownedData && !hasOwnedData && (
+              <p className="text-muted">Tài khoản này chưa có lead, đơn hàng hay ticket nào.</p>
+            )}
+
+            <p className="text-xs text-muted">Lịch sử chat Trợ lý AI của người này cũng bị xoá. Không thể hoàn tác.</p>
+            {deleteError && <p className="text-xs text-pale-red-ink">{deleteError}</p>}
+            <button
+              onClick={confirmDelete}
+              disabled={!ownedData || deleting || (hasOwnedData && !transferToId)}
+              className="mt-2 rounded-lg bg-pale-red-ink px-4 py-2.5 text-sm font-medium text-white active:scale-[0.98] disabled:opacity-50"
+            >
+              {deleting ? "Đang xoá..." : "Xoá vĩnh viễn"}
+            </button>
+          </div>
         </Modal>
       )}
     </div>

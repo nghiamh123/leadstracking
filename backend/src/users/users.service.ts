@@ -1,9 +1,16 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { UserStatus, type Role } from '../generated/prisma/enums.js';
 import type { InviteUserDto } from './dto/invite-user.dto.js';
 import { AccountEmailService } from '../auth/account-email.service.js';
+import { isSuperAdminEmail } from '../common/super-admin.js';
 
 // Không bao giờ trả passwordHash ra ngoài API, kể cả cho admin.
 const PUBLIC_USER_SELECT = {
@@ -85,6 +92,81 @@ export class UsersService {
       data: { passwordHash, mustChangePassword: true },
     });
     return { ok: true };
+  }
+
+  /** Số bản ghi sẽ được chuyển cho người nhận khi xoá tài khoản này (hiện trong hộp thoại xác nhận). */
+  async deletePreview(actorId: string, id: string) {
+    await this.assertCanDelete(actorId, id);
+    return this.countOwnedData(id);
+  }
+
+  /**
+   * Xoá vĩnh viễn tài khoản - chỉ tài khoản chủ (SUPER_ADMIN_EMAIL) được làm.
+   * Dữ liệu nghiệp vụ (lead, đơn hàng, ticket, lịch sử...) được chuyển cho `transferToId` trong cùng
+   * transaction rồi mới xoá, nên không mất số liệu. Lịch sử chat Trợ lý AI và token email xoá theo
+   * (onDelete: Cascade); lịch sử đăng nhập giữ lại, chỉ bỏ liên kết (onDelete: SetNull).
+   */
+  async remove(actorId: string, id: string, transferToId?: string) {
+    const user = await this.assertCanDelete(actorId, id);
+    const counts = await this.countOwnedData(id);
+    const hasData = Object.values(counts).some((n) => n > 0);
+
+    if (hasData && !transferToId) {
+      throw new BadRequestException('Tài khoản này có dữ liệu - hãy chọn người nhận lại dữ liệu trước khi xoá.');
+    }
+    if (transferToId) {
+      if (transferToId === id) throw new BadRequestException('Người nhận phải là tài khoản khác.');
+      const target = await this.prisma.user.findUnique({ where: { id: transferToId } });
+      if (!target) throw new BadRequestException('Không tìm thấy người nhận dữ liệu.');
+      if (target.status === UserStatus.disabled) {
+        throw new BadRequestException('Người nhận đang bị khoá - hãy chọn tài khoản đang hoạt động.');
+      }
+    }
+
+    const to = transferToId!;
+    await this.prisma.$transaction([
+      ...(hasData
+        ? [
+            this.prisma.lead.updateMany({ where: { salesRepId: id }, data: { salesRepId: to } }),
+            this.prisma.lead.updateMany({ where: { createdById: id }, data: { createdById: to } }),
+            this.prisma.order.updateMany({ where: { salesRepId: id }, data: { salesRepId: to } }),
+            this.prisma.order.updateMany({ where: { createdById: id }, data: { createdById: to } }),
+            this.prisma.ticket.updateMany({ where: { createdById: id }, data: { createdById: to } }),
+            this.prisma.ticket.updateMany({ where: { assigneeId: id }, data: { assigneeId: to } }),
+            this.prisma.ticketComment.updateMany({ where: { userId: id }, data: { userId: to } }),
+            this.prisma.ticketImage.updateMany({ where: { uploadedById: id }, data: { uploadedById: to } }),
+            this.prisma.leadActivity.updateMany({ where: { userId: id }, data: { userId: to } }),
+            this.prisma.reminder.updateMany({ where: { userId: id }, data: { userId: to } }),
+            this.prisma.auditLog.updateMany({ where: { changedById: id }, data: { changedById: to } }),
+          ]
+        : []),
+      this.prisma.user.delete({ where: { id } }),
+    ]);
+    return { ok: true, deletedEmail: user.email, transferred: hasData ? counts : null };
+  }
+
+  private async assertCanDelete(actorId: string, id: string) {
+    const actor = await this.prisma.user.findUnique({ where: { id: actorId } });
+    if (!actor || !isSuperAdminEmail(actor.email)) {
+      throw new ForbiddenException('Chỉ tài khoản chủ hệ thống mới được xoá tài khoản.');
+    }
+    if (actorId === id) throw new BadRequestException('Không thể tự xoá tài khoản của chính mình.');
+    return this.assertExists(id);
+  }
+
+  private async countOwnedData(id: string) {
+    const [leads, orders, tickets, ticketComments, ticketImages, leadActivities, reminders, auditLogs] =
+      await Promise.all([
+        this.prisma.lead.count({ where: { OR: [{ salesRepId: id }, { createdById: id }] } }),
+        this.prisma.order.count({ where: { OR: [{ salesRepId: id }, { createdById: id }] } }),
+        this.prisma.ticket.count({ where: { OR: [{ createdById: id }, { assigneeId: id }] } }),
+        this.prisma.ticketComment.count({ where: { userId: id } }),
+        this.prisma.ticketImage.count({ where: { uploadedById: id } }),
+        this.prisma.leadActivity.count({ where: { userId: id } }),
+        this.prisma.reminder.count({ where: { userId: id } }),
+        this.prisma.auditLog.count({ where: { changedById: id } }),
+      ]);
+    return { leads, orders, tickets, ticketComments, ticketImages, leadActivities, reminders, auditLogs };
   }
 
   private async assertExists(id: string) {
