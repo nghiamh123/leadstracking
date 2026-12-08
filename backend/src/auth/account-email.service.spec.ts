@@ -201,6 +201,7 @@ describe('AccountEmailService - quên mật khẩu', () => {
     const data = prisma.user.update.mock.calls[0][0].data;
     expect(data.passwordHash).not.toBe('old');
     expect(data.emailVerifiedAt).toBeInstanceOf(Date);
+    expect(data.mustChangePassword).toBe(false);
     expect(prisma.emailToken.updateMany).toHaveBeenLastCalledWith({
       where: { userId: 'u1', type: 'reset_password', usedAt: null },
       data: { usedAt: expect.any(Date) },

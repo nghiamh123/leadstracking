@@ -40,7 +40,14 @@ export class AuthController {
 
     res.cookie(COOKIE_NAME, token, { ...COOKIE_OPTIONS, maxAge: 12 * 60 * 60 * 1000 });
 
-    return { id: user.id, name: user.name, email: user.email, role: user.role, team: user.team };
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      team: user.team,
+      mustChangePassword: user.mustChangePassword,
+    };
   }
 
   @UseGuards(JwtAuthGuard)

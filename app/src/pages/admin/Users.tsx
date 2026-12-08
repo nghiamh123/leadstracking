@@ -89,6 +89,7 @@ export function AdminUsers() {
     try {
       await usersApi.resetPassword(resetFor.id, newPassword);
       setResetDone(true);
+      reload();
     } catch (err) {
       setResetError(err instanceof ApiError ? err.message : "Không đặt lại được mật khẩu.");
     }
@@ -137,7 +138,17 @@ export function AdminUsers() {
               {!loading &&
                 pagedUsers.map((u) => (
                   <tr key={u.id} className="border-b border-border last:border-0">
-                    <td className="px-6 py-3 font-medium text-ink-soft">{u.name}</td>
+                    <td className="px-6 py-3 font-medium text-ink-soft">
+                      {u.name}
+                      {u.mustChangePassword && u.status !== "disabled" && (
+                        <p
+                          className="mt-0.5 text-[11px] font-normal text-pale-yellow-ink"
+                          title="Người này vẫn dùng mật khẩu admin cấp - sẽ bị yêu cầu tự đổi khi đăng nhập"
+                        >
+                          Chưa đổi mật khẩu
+                        </p>
+                      )}
+                    </td>
                     <td className="px-6 py-3 text-muted">{u.email}</td>
                     <td className="px-6 py-3">
                       {u.emailVerifiedAt ? (
@@ -302,7 +313,8 @@ export function AdminUsers() {
         <Modal title={`Đặt lại mật khẩu — ${resetFor.name}`} onClose={closeReset}>
           {resetDone ? (
             <p className="text-sm text-pale-green-ink">
-              Đã đặt lại mật khẩu. Báo mật khẩu mới cho nhân viên qua Zalo/gặp trực tiếp.
+              Đã đặt lại mật khẩu. Báo mật khẩu mới cho nhân viên qua Zalo/gặp trực tiếp — họ sẽ được yêu cầu
+              tự đổi sang mật khẩu riêng ở lần đăng nhập tới.
             </p>
           ) : (
             <div className="flex flex-col gap-3">

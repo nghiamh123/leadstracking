@@ -73,6 +73,8 @@ export interface AppUser {
   team: string | null;
   status: "active" | "invited" | "disabled";
   emailVerifiedAt: string | null;
+  /** true = vẫn đang dùng mật khẩu admin cấp, chưa tự đổi. */
+  mustChangePassword: boolean;
 }
 
 export interface SyncLogEntry {

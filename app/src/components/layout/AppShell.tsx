@@ -33,6 +33,11 @@ export function AppShell() {
     prefetchSharedData(role);
   }, [role]);
 
+  // Mật khẩu do admin cấp: chỉ cho ở trang Tài khoản tới khi tự đổi xong.
+  if (currentUser!.mustChangePassword && pathname !== "/account") {
+    return <Navigate to="/account" replace />;
+  }
+
   if (!isPathAllowed(pathname, role)) {
     return <Navigate to="/dashboard" replace />;
   }

@@ -11,7 +11,8 @@ export function VerifyEmailBanner() {
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState<string | null>(null);
 
-  if (!currentUser || currentUser.emailVerifiedAt || pathname === "/account") return null;
+  if (!currentUser || currentUser.emailVerifiedAt || currentUser.mustChangePassword || pathname === "/account")
+    return null;
 
   async function send() {
     setState("sending");

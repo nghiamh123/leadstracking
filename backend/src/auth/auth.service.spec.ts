@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -78,9 +78,19 @@ describe('AuthService - mật khẩu, token, thông tin', () => {
     await expect(
       service.changeOwnPassword('u1', 'right-password', 'newpassword'),
     ).resolves.toEqual({ ok: true });
-    const { passwordHash } = prisma.user.update.mock.calls[0][0].data;
+    const { passwordHash, mustChangePassword } = prisma.user.update.mock.calls[0][0].data;
     expect(passwordHash).not.toBe('newpassword');
     expect(await bcrypt.compare('newpassword', passwordHash)).toBe(true);
+    // Tự đổi xong → không còn bị bắt đổi mật khẩu admin cấp.
+    expect(mustChangePassword).toBe(false);
+  });
+
+  it('đổi mật khẩu: mật khẩu mới trùng mật khẩu cũ → 400, không lưu', async () => {
+    const { service, prisma } = await setup({});
+    await expect(
+      service.changeOwnPassword('u1', 'right-password', 'right-password'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.user.update).not.toHaveBeenCalled();
   });
 
   it('signToken: payload chỉ gồm sub/email/role/team', async () => {

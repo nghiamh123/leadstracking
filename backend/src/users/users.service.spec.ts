@@ -52,6 +52,7 @@ describe('UsersService', () => {
     await service.invite(dto);
     const { data, select } = prisma.user.create.mock.calls[0][0];
     expect(data.status).toBe('active');
+    expect(data.mustChangePassword).toBe(true);
     expect(await bcrypt.compare('initial-pass', data.passwordHash)).toBe(true);
     expect(select.passwordHash).toBeUndefined();
     expect(accountEmail.sendVerification).toHaveBeenCalledWith('new1');
@@ -86,6 +87,8 @@ describe('UsersService', () => {
         prisma.user.update.mock.calls[2][0].data.passwordHash,
       ),
     ).toBe(true);
+    // Mật khẩu admin đặt lại → người dùng phải tự đổi ở lần đăng nhập tới.
+    expect(prisma.user.update.mock.calls[2][0].data.mustChangePassword).toBe(true);
 
     await service.sendVerification('u1');
     expect(accountEmail.sendVerification).toHaveBeenCalledWith('u1');
