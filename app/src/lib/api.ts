@@ -81,6 +81,8 @@ export interface MeResponse {
   notifyDailyDigest: boolean;
   /** true = đang dùng mật khẩu admin cấp → bị chuyển tới trang Tài khoản để tự đổi trước. */
   mustChangePassword: boolean;
+  /** Tài khoản chủ hệ thống - người duy nhất thấy nút Xoá tài khoản. */
+  isSuperAdmin?: boolean;
 }
 
 export type NotificationSettings = Pick<MeResponse, "notifyTickets" | "notifyReminders" | "notifyDailyDigest">;
@@ -189,7 +191,25 @@ export const usersApi = {
     }),
   sendVerification: (id: string) =>
     apiFetch<{ ok: true; alreadyVerified?: true }>(`/users/${id}/send-verification`, { method: "POST" }),
+  deletePreview: (id: string) => apiFetch<UserOwnedDataCounts>(`/users/${id}/delete-preview`),
+  remove: (id: string, transferToId?: string) =>
+    apiFetch<{ ok: true }>(
+      `/users/${id}${transferToId ? `?transferToId=${encodeURIComponent(transferToId)}` : ""}`,
+      { method: "DELETE" },
+    ),
 };
+
+/** Dữ liệu của một tài khoản sẽ được chuyển cho người nhận khi xoá tài khoản đó. */
+export interface UserOwnedDataCounts {
+  leads: number;
+  orders: number;
+  tickets: number;
+  ticketComments: number;
+  ticketImages: number;
+  leadActivities: number;
+  reminders: number;
+  auditLogs: number;
+}
 
 // ---- Dashboard ----
 export interface DashboardSummary {
