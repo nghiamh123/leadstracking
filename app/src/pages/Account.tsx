@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { CheckCircle, EnvelopeSimple, Warning } from "@phosphor-icons/react";
 import { roleLabels, useSession } from "../lib/session";
 import { authApi, ApiError, type NotificationSettings } from "../lib/api";
@@ -40,9 +41,13 @@ export function Account() {
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwDone, setPwDone] = useState(false);
   const [pwSaving, setPwSaving] = useState(false);
+  // Giữ thẻ đổi mật khẩu ở đầu trang cả sau khi đổi xong, để người dùng thấy thông báo thành công.
+  const [passwordFirst] = useState(() => !!currentUser?.mustChangePassword);
 
   if (!currentUser) return null;
   const verified = !!currentUser.emailVerifiedAt;
+  const me = currentUser;
+  const forced = me.mustChangePassword;
   const options = NOTIFY_OPTIONS.filter((o) => !o.roles || o.roles.includes(currentUser.role));
 
   async function sendVerification() {
@@ -75,11 +80,14 @@ export function Account() {
     setPwDone(false);
     if (pw.next.length < 8) return setPwError("Mật khẩu mới phải có ít nhất 8 ký tự");
     if (pw.next !== pw.confirm) return setPwError("Nhập lại mật khẩu mới không khớp");
+    if (pw.next === pw.current) return setPwError("Mật khẩu mới phải khác mật khẩu hiện tại");
     setPwSaving(true);
     try {
       await authApi.changePassword(pw.current, pw.next);
       setPw({ current: "", next: "", confirm: "" });
       setPwDone(true);
+      // Gỡ chặn điều hướng (AppShell) ngay, không cần tải lại /auth/me.
+      if (me.mustChangePassword) setCurrentUser({ ...me, mustChangePassword: false });
     } catch (err) {
       setPwError(err instanceof ApiError ? err.message : "Không đổi được mật khẩu, thử lại sau.");
     } finally {
@@ -87,8 +95,71 @@ export function Account() {
     }
   }
 
+  const passwordSection = (
+      <section className={forced ? `${card} border-ink` : card}>
+        <h2 className="font-serif text-lg text-ink">Đổi mật khẩu</h2>
+        {forced && (
+          <p className="mt-2 rounded-lg bg-pale-yellow p-3 text-sm text-pale-yellow-ink">
+            Bạn đang dùng mật khẩu do quản trị viên cấp. Hãy đặt mật khẩu riêng để tiếp tục sử dụng hệ thống.
+          </p>
+        )}
+        <form onSubmit={changePassword} className="mt-4 flex flex-col gap-3 sm:max-w-sm">
+          <input
+            type="password"
+            required
+            autoComplete="current-password"
+            placeholder={forced ? "Mật khẩu được cấp" : "Mật khẩu hiện tại"}
+            value={pw.current}
+            onChange={(e) => setPw({ ...pw, current: e.target.value })}
+            className={input}
+          />
+          <input
+            type="password"
+            required
+            autoComplete="new-password"
+            placeholder="Mật khẩu mới (ít nhất 8 ký tự)"
+            value={pw.next}
+            onChange={(e) => setPw({ ...pw, next: e.target.value })}
+            className={input}
+          />
+          <input
+            type="password"
+            required
+            autoComplete="new-password"
+            placeholder="Nhập lại mật khẩu mới"
+            value={pw.confirm}
+            onChange={(e) => setPw({ ...pw, confirm: e.target.value })}
+            className={input}
+          />
+          {pwError && (
+            <p className="flex items-center gap-1.5 text-xs text-pale-red-ink">
+              <Warning size={14} />
+              {pwError}
+            </p>
+          )}
+          {pwDone && (
+            <p className="flex items-center gap-1.5 text-xs text-pale-green-ink">
+              <CheckCircle size={14} />
+              Đã đổi mật khẩu.
+              <Link to="/dashboard" className="ml-1 font-medium underline hover:text-ink">
+                Vào trang Tổng quan
+              </Link>
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={pwSaving}
+            className="self-start rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+          >
+            {pwSaving ? "Đang lưu..." : "Đổi mật khẩu"}
+          </button>
+        </form>
+      </section>
+  );
+
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6">
+      {(forced || passwordFirst) && passwordSection}
       <section className={card}>
         <h2 className="font-serif text-lg text-ink">Email nhận thông báo</h2>
         <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -149,57 +220,8 @@ export function Account() {
         {settingsError && <p className="mt-2 text-xs text-pale-red-ink">{settingsError}</p>}
       </section>
 
-      <section className={card}>
-        <h2 className="font-serif text-lg text-ink">Đổi mật khẩu</h2>
-        <form onSubmit={changePassword} className="mt-4 flex flex-col gap-3 sm:max-w-sm">
-          <input
-            type="password"
-            required
-            autoComplete="current-password"
-            placeholder="Mật khẩu hiện tại"
-            value={pw.current}
-            onChange={(e) => setPw({ ...pw, current: e.target.value })}
-            className={input}
-          />
-          <input
-            type="password"
-            required
-            autoComplete="new-password"
-            placeholder="Mật khẩu mới (ít nhất 8 ký tự)"
-            value={pw.next}
-            onChange={(e) => setPw({ ...pw, next: e.target.value })}
-            className={input}
-          />
-          <input
-            type="password"
-            required
-            autoComplete="new-password"
-            placeholder="Nhập lại mật khẩu mới"
-            value={pw.confirm}
-            onChange={(e) => setPw({ ...pw, confirm: e.target.value })}
-            className={input}
-          />
-          {pwError && (
-            <p className="flex items-center gap-1.5 text-xs text-pale-red-ink">
-              <Warning size={14} />
-              {pwError}
-            </p>
-          )}
-          {pwDone && (
-            <p className="flex items-center gap-1.5 text-xs text-pale-green-ink">
-              <CheckCircle size={14} />
-              Đã đổi mật khẩu.
-            </p>
-          )}
-          <button
-            type="submit"
-            disabled={pwSaving}
-            className="self-start rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
-          >
-            {pwSaving ? "Đang lưu..." : "Đổi mật khẩu"}
-          </button>
-        </form>
-      </section>
+      {!(forced || passwordFirst) && passwordSection}
+
     </div>
   );
 }

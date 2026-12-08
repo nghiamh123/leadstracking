@@ -79,6 +79,8 @@ export interface MeResponse {
   notifyTickets: boolean;
   notifyReminders: boolean;
   notifyDailyDigest: boolean;
+  /** true = đang dùng mật khẩu admin cấp → bị chuyển tới trang Tài khoản để tự đổi trước. */
+  mustChangePassword: boolean;
 }
 
 export type NotificationSettings = Pick<MeResponse, "notifyTickets" | "notifyReminders" | "notifyDailyDigest">;

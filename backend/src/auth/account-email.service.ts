@@ -142,6 +142,8 @@ export class AccountEmailService {
         // Mở được link trong hộp thư = email là thật → coi như đã xác minh.
         data: {
           passwordHash,
+          // Người dùng tự đặt qua link email → không còn là mật khẩu admin cấp.
+          mustChangePassword: false,
           emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
         },
       }),

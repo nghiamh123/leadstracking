@@ -14,6 +14,7 @@ const PUBLIC_USER_SELECT = {
   team: true,
   status: true,
   emailVerifiedAt: true,
+  mustChangePassword: true,
   createdAt: true,
 } as const;
 
@@ -44,6 +45,8 @@ export class UsersService {
         role: dto.role,
         team: dto.team,
         passwordHash,
+        // Mật khẩu do admin cấp → bắt người dùng tự đổi ở lần đăng nhập đầu.
+        mustChangePassword: true,
         status: UserStatus.active,
       },
       select: PUBLIC_USER_SELECT,
@@ -77,7 +80,10 @@ export class UsersService {
   async resetPassword(id: string, newPassword: string) {
     await this.assertExists(id);
     const passwordHash = await bcrypt.hash(newPassword, 10);
-    await this.prisma.user.update({ where: { id }, data: { passwordHash } });
+    await this.prisma.user.update({
+      where: { id },
+      data: { passwordHash, mustChangePassword: true },
+    });
     return { ok: true };
   }
 

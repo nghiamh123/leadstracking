@@ -122,6 +122,8 @@ model User {
   notifyTickets     Boolean   @default(true) @map("notify_tickets")
   notifyReminders   Boolean   @default(true) @map("notify_reminders")
   notifyDailyDigest Boolean   @default(true) @map("notify_daily_digest")
+  /// true khi mật khẩu do admin cấp (tạo tài khoản / admin đặt lại) - bắt người dùng tự đổi trước khi dùng app.
+  mustChangePassword Boolean  @default(false) @map("must_change_password")
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")
 
