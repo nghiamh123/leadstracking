@@ -79,6 +79,81 @@ describe('canNotify', () => {
 });
 
 describe('NotificationsService - ticket', () => {
+  const newTicket = {
+    ...ticket,
+    description: 'Bấm gửi không phản hồi',
+    category: 'bug' as const,
+    priority: 'urgent' as const,
+    department: 'sales' as const,
+    pageUrl: '/leads',
+    createdBy: { name: 'Rep 1' },
+    website: { name: 'Sáng Tạo Việt', domain: 'stv.vn' },
+  };
+
+  it('ticket mới: báo mọi admin đang hoạt động, trừ người tạo', async () => {
+    const { service, prisma, mail } = setup({
+      admin1: verified('admin1'),
+      admin2: verified('admin2'),
+    });
+    await service.ticketCreated(newTicket);
+
+    expect(prisma.user.findMany.mock.calls[0][0].where).toEqual({
+      role: 'admin',
+      status: 'active',
+      id: { not: 'rep1' },
+    });
+    expect(mail.send).toHaveBeenCalledTimes(2);
+    expect(mail.send.mock.calls.map((c) => c[0].to)).toEqual([
+      'admin1@x.vn',
+      'admin2@x.vn',
+    ]);
+    const msg = mail.send.mock.calls[0][0];
+    expect(msg.subject).toBe('[Ticket #7] [Khẩn cấp] Ticket mới: Lỗi form');
+    expect(msg.text).toContain('Rep 1 vừa tạo ticket #7 Lỗi form.');
+    expect(msg.text).toContain('- Người tạo: Rep 1 (Sales)');
+    expect(msg.text).toContain('- Loại: Lỗi chức năng');
+    expect(msg.text).toContain('- Website: Sáng Tạo Việt (stv.vn)');
+    expect(msg.text).toContain('- Trang gặp lỗi: /leads');
+    expect(msg.text).toContain('> Bấm gửi không phản hồi');
+    expect(msg.text).toContain('https://app.test/tickets?ticket=t1');
+  });
+
+  it('ticket mới: bỏ qua admin chưa xác minh email hoặc đã tắt thông báo ticket', async () => {
+    const { service, mail } = setup({
+      a1: verified('a1', { emailVerifiedAt: null }),
+      a2: verified('a2', { notifyTickets: false }),
+      a3: verified('a3'),
+    });
+    await service.ticketCreated({ ...newTicket, priority: 'medium' });
+    expect(mail.send).toHaveBeenCalledTimes(1);
+    expect(mail.send.mock.calls[0][0]).toMatchObject({
+      to: 'a3@x.vn',
+      subject: '[Ticket #7] Ticket mới: Lỗi form',
+    });
+  });
+
+  it('ticket mới: cắt mô tả dài và escape HTML', async () => {
+    const { service, mail } = setup({ a1: verified('a1') });
+    await service.ticketCreated({
+      ...newTicket,
+      title: '<script>x</script>',
+      description: 'a'.repeat(800),
+      website: null,
+    });
+    const msg = mail.send.mock.calls[0][0];
+    expect(msg.text).toContain(`> ${'a'.repeat(500)}…`);
+    expect(msg.text).not.toContain('a'.repeat(501));
+    expect(msg.text).not.toContain('Website:');
+    expect(msg.html).not.toContain('<script>');
+  });
+
+  it('ticket mới: lỗi DB không ném ra ngoài', async () => {
+    const { service, prisma, mail } = setup();
+    prisma.user.findMany.mockRejectedValueOnce(new Error('db down'));
+    await expect(service.ticketCreated(newTicket)).resolves.toBeUndefined();
+    expect(mail.send).not.toHaveBeenCalled();
+  });
+
   it('báo người được giao khi đổi người xử lý', async () => {
     const { service, mail } = setup({ dev1: verified('dev1') });
     await service.ticketUpdated(

@@ -6,6 +6,8 @@ import { layout, SETTINGS_FOOTER } from './templates.js';
 import {
   Role,
   UserStatus,
+  type TicketCategory,
+  type TicketPriority,
   type TicketStatus,
 } from '../generated/prisma/enums.js';
 import { addDays, startOfTodayVn, vnDate, vnTime } from '../common/vn-time.js';
@@ -16,6 +18,33 @@ const TICKET_STATUS_LABEL: Record<TicketStatus, string> = {
   resolved: 'Đã xử lý',
   closed: 'Đã đóng',
 };
+
+const TICKET_PRIORITY_LABEL: Record<TicketPriority, string> = {
+  low: 'Thấp',
+  medium: 'Trung bình',
+  high: 'Cao',
+  urgent: 'Khẩn cấp',
+};
+
+const TICKET_CATEGORY_LABEL: Record<TicketCategory, string> = {
+  bug: 'Lỗi chức năng',
+  display: 'Lỗi hiển thị',
+  data: 'Sai/thiếu dữ liệu',
+  performance: 'Chậm/treo',
+  request: 'Đề xuất tính năng',
+  other: 'Khác',
+};
+
+/** Bộ phận = role của người tạo ticket (cùng nhãn với frontend). */
+const DEPARTMENT_LABEL: Record<Role, string> = {
+  admin: 'Admin',
+  manager: 'Quản lý',
+  sales: 'Sales',
+  seo: 'SEO/Content',
+};
+
+/** Mô tả ticket dài thì cắt bớt trong email - đầy đủ nội dung xem trên app. */
+const DESCRIPTION_PREVIEW_CHARS = 500;
 
 const RECIPIENT_SELECT = {
   id: true,
@@ -63,11 +92,21 @@ interface TicketRef {
   assigneeId: string | null;
 }
 
+interface NewTicket extends TicketRef {
+  description: string;
+  category: TicketCategory;
+  priority: TicketPriority;
+  department: Role;
+  pageUrl: string | null;
+  createdBy: { name: string };
+  website?: { name: string; domain: string } | null;
+}
+
 /** Số reminder tối đa xử lý mỗi lượt cron - phần còn lại để lượt sau. */
 const REMINDER_BATCH = 100;
 
 /**
- * Email thông báo: ticket (giao việc, đổi trạng thái, bình luận), lịch nhắc đến hạn, tóm tắt cuối ngày cho Sales.
+ * Email thông báo: ticket (tạo mới, giao việc, đổi trạng thái, bình luận), lịch nhắc đến hạn, tóm tắt cuối ngày cho Sales.
  * Các hàm notify* tự bắt lỗi - gọi kiểu fire-and-forget từ service khác, không làm hỏng request chính.
  */
 @Injectable()
@@ -78,6 +117,57 @@ export class NotificationsService {
     private prisma: PrismaService,
     private mail: MailService,
   ) {}
+
+  /** Ticket mới: báo mọi admin đang hoạt động (người tiếp nhận/xử lý ticket), trừ chính người tạo. */
+  async ticketCreated(ticket: NewTicket): Promise<void> {
+    await this.safely('ticketCreated', async () => {
+      const admins = await this.prisma.user.findMany({
+        where: {
+          role: Role.admin,
+          status: UserStatus.active,
+          id: { not: ticket.createdById },
+        },
+        select: RECIPIENT_SELECT,
+      });
+
+      const description = ticket.description.trim();
+      const quote =
+        description.length > DESCRIPTION_PREVIEW_CHARS
+          ? `${description.slice(0, DESCRIPTION_PREVIEW_CHARS).trimEnd()}…`
+          : description;
+      const bullets = [
+        `Người tạo: ${ticket.createdBy.name} (${DEPARTMENT_LABEL[ticket.department]})`,
+        `Mức ưu tiên: ${TICKET_PRIORITY_LABEL[ticket.priority]}`,
+        `Loại: ${TICKET_CATEGORY_LABEL[ticket.category]}`,
+        ...(ticket.website
+          ? [`Website: ${ticket.website.name} (${ticket.website.domain})`]
+          : []),
+        ...(ticket.pageUrl ? [`Trang gặp lỗi: ${ticket.pageUrl}`] : []),
+      ];
+      const urgent = ticket.priority === 'urgent' || ticket.priority === 'high';
+
+      for (const admin of admins) {
+        if (!canNotify(admin, 'notifyTickets')) continue;
+        await this.mail.send(
+          layout({
+            to: admin.email,
+            subject: `[Ticket #${ticket.number}]${urgent ? ` [${TICKET_PRIORITY_LABEL[ticket.priority]}]` : ''} Ticket mới: ${ticket.title}`,
+            greetingName: admin.name,
+            paragraphs: [
+              `${ticket.createdBy.name} vừa tạo ticket #${ticket.number} ${ticket.title}.`,
+            ],
+            bullets,
+            quote: quote || undefined,
+            action: {
+              label: 'Mở ticket',
+              url: this.mail.appUrl(`/tickets?ticket=${ticket.id}`),
+            },
+            footer: SETTINGS_FOOTER,
+          }),
+        );
+      }
+    });
+  }
 
   /** Gọi sau khi cập nhật ticket: báo người được giao (nếu đổi người xử lý) và người tạo (nếu đổi trạng thái). */
   async ticketUpdated(

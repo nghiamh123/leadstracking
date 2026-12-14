@@ -37,7 +37,11 @@ function setup(opts: { ticket?: Record<string, unknown> | null; assignee?: Recor
     },
     $transaction: vi.fn((ops: unknown[]) => Promise.all(ops)),
   };
-  const notifications = { ticketUpdated: vi.fn().mockResolvedValue(undefined), ticketCommented: vi.fn().mockResolvedValue(undefined) };
+  const notifications = {
+    ticketCreated: vi.fn().mockResolvedValue(undefined),
+    ticketUpdated: vi.fn().mockResolvedValue(undefined),
+    ticketCommented: vi.fn().mockResolvedValue(undefined),
+  };
   return {
     service: new TicketsService(prisma as unknown as PrismaService, notifications as unknown as NotificationsService),
     prisma,
@@ -57,12 +61,20 @@ describe('TicketsService', () => {
     });
   });
 
+  it('tạo ticket xong thì gửi thông báo cho admin (chạy nền)', async () => {
+    const { service, notifications } = setup();
+    const created = await service.create(sales, { title: 'Lỗi form', description: 'Không gửi được', pageUrl: '/leads' });
+    expect(notifications.ticketCreated).toHaveBeenCalledTimes(1);
+    expect(notifications.ticketCreated).toHaveBeenCalledWith(created);
+  });
+
   it('bắt buộc có link trang gặp lỗi', async () => {
-    const { service, prisma } = setup();
+    const { service, prisma, notifications } = setup();
     await expect(service.create(sales, { title: 'Lỗi', description: 'x', pageUrl: '   ' })).rejects.toThrow(
       BadRequestException,
     );
     expect(prisma.ticket.create).not.toHaveBeenCalled();
+    expect(notifications.ticketCreated).not.toHaveBeenCalled();
   });
 
   it('không-admin chỉ thấy ticket của mình, admin thấy tất cả', async () => {
