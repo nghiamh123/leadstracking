@@ -125,7 +125,7 @@ export class TicketsService {
     const pageUrl = dto.pageUrl.trim();
     if (!pageUrl) throw new BadRequestException('Nhập link trang gặp lỗi');
     if (dto.websiteId) await this.assertWebsiteExists(dto.websiteId);
-    return this.prisma.ticket.create({
+    const created = await this.prisma.ticket.create({
       data: {
         title: dto.title.trim(),
         description: dto.description.trim(),
@@ -138,6 +138,9 @@ export class TicketsService {
       },
       include: LIST_INCLUDE,
     });
+    // Không await: email báo admin gửi nền, không làm chậm/hỏng request tạo ticket.
+    void this.notifications.ticketCreated(created);
+    return created;
   }
 
   async update(user: JwtPayload, id: string, dto: UpdateTicketDto) {
