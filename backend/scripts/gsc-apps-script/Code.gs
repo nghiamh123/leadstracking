@@ -52,19 +52,20 @@ function syncSite(site) {
   const payload = {
     siteUrl: site.siteUrl,
     // ctr từ Search Console API đã là tỉ lệ 0-1 (vd 0.027 = 2.7%), gửi thẳng không cần đổi đơn vị.
+    // Làm tròn ctr/position cho payload gọn (5000 từ khoá ~600kb, nginx chặn ở ~1mb).
     traffic: trafficRows.map((r) => ({
       date: r.keys[0],
       clicks: r.clicks,
       impressions: r.impressions,
-      ctr: r.ctr,
-      position: r.position,
+      ctr: round(r.ctr, 4),
+      position: round(r.position, 2),
     })),
     keywords: keywordRows.map((r) => ({
       query: r.keys[0],
       clicks: r.clicks,
       impressions: r.impressions,
-      ctr: r.ctr,
-      position: r.position,
+      ctr: round(r.ctr, 4),
+      position: round(r.position, 2),
     })),
     keywordsRangeStart: formatDate(rangeStart),
     keywordsRangeEnd: formatDate(rangeEnd),
@@ -112,6 +113,11 @@ function fetchSearchAnalytics(siteUrl, days, dimensions) {
 
   const data = JSON.parse(res.getContentText());
   return data.rows || [];
+}
+
+function round(value, digits) {
+  const f = Math.pow(10, digits);
+  return Math.round(value * f) / f;
 }
 
 function addDays(date, days) {

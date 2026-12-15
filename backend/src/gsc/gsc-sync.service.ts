@@ -45,9 +45,14 @@ export class GscSyncService {
 
   @Cron(CronExpression.EVERY_DAY_AT_2AM)
   async dailySync() {
-    const websites = await this.prisma.website.findMany({
+    const connected = await this.prisma.website.findMany({
       where: { status: WebsiteStatus.connected },
     });
+    // Website đã chuyển sang Apps Script (/gsc/ingest) thì xoá link CSV - cron không
+    // còn gì để đọc, bỏ qua để khỏi ghi log "failed" mỗi đêm.
+    const websites = connected.filter(
+      (w) => w.trafficCsvUrl || w.keywordsCsvUrl,
+    );
     this.logger.log(
       `Bắt đầu đồng bộ GSC (qua Sheets CSV) cho ${websites.length} website`,
     );
