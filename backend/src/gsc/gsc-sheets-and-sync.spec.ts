@@ -56,27 +56,23 @@ describe('GscSheetsService - parse CSV', () => {
     it('tải + parse traffic/từ khoá; testUrl chỉ cần đọc được', async () => {
       vi.stubGlobal(
         'fetch',
-        vi
-          .fn()
-          .mockResolvedValue({
-            ok: true,
-            text: () =>
-              Promise.resolve(
-                'Query,Clicks,Impressions,CTR,Position\na,1,10,"10%",3\n',
-              ),
-          }),
+        vi.fn().mockResolvedValue({
+          ok: true,
+          text: () =>
+            Promise.resolve(
+              'Query,Clicks,Impressions,CTR,Position\na,1,10,"10%",3\n',
+            ),
+        }),
       );
       expect(await sheets.fetchKeywords('https://x')).toHaveLength(1);
       await expect(sheets.testUrl('https://x')).resolves.toBeUndefined();
       vi.stubGlobal(
         'fetch',
-        vi
-          .fn()
-          .mockResolvedValue({
-            ok: true,
-            text: () =>
-              Promise.resolve('Date,Clicks,Impressions\n2026-11-01,1,2\n'),
-          }),
+        vi.fn().mockResolvedValue({
+          ok: true,
+          text: () =>
+            Promise.resolve('Date,Clicks,Impressions\n2026-11-01,1,2\n'),
+        }),
       );
       expect(await sheets.fetchTraffic('https://x')).toHaveLength(1);
     });
@@ -94,15 +90,18 @@ describe('GscSheetsService - parse CSV', () => {
 function setupSync(website: Record<string, unknown> = {}) {
   const prisma = {
     website: {
-      findMany: vi.fn().mockResolvedValue([{ id: 'w1' }, { id: 'w2' }]),
-      findUniqueOrThrow: vi
-        .fn()
-        .mockResolvedValue({
-          id: 'w1',
-          trafficCsvUrl: 'https://t',
-          keywordsCsvUrl: 'https://k',
-          ...website,
-        }),
+      findMany: vi.fn().mockResolvedValue([
+        { id: 'w1', trafficCsvUrl: 'https://t', keywordsCsvUrl: null },
+        { id: 'w2', trafficCsvUrl: null, keywordsCsvUrl: 'https://k' },
+        // Đã chuyển sang Apps Script: không còn link CSV -> cron bỏ qua.
+        { id: 'w3', trafficCsvUrl: null, keywordsCsvUrl: null },
+      ]),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({
+        id: 'w1',
+        trafficCsvUrl: 'https://t',
+        keywordsCsvUrl: 'https://k',
+        ...website,
+      }),
     },
     gscDailyTraffic: { upsert: vi.fn() },
     gscKeyword: { upsert: vi.fn(), deleteMany: vi.fn() },
@@ -140,9 +139,9 @@ describe('GscSyncService', () => {
       keywords: { ok: true, rows: 2 },
     });
     expect(prisma.gscDailyTraffic.upsert).toHaveBeenCalledTimes(1);
-    expect(
-      prisma.gscDailyTraffic.upsert.mock.calls[0][0].create.date,
-    ).toEqual(new Date('2026-11-01T00:00:00.000Z'));
+    expect(prisma.gscDailyTraffic.upsert.mock.calls[0][0].create.date).toEqual(
+      new Date('2026-11-01T00:00:00.000Z'),
+    );
     expect(prisma.syncLog.create.mock.calls[0][0].data.message).toContain(
       'Bỏ qua 4 dòng',
     );
@@ -185,13 +184,15 @@ describe('GscSyncService', () => {
     });
   });
 
-  it('cron hằng ngày đồng bộ mọi website đã kết nối', async () => {
+  it('cron hằng ngày đồng bộ website đã kết nối còn link CSV', async () => {
     const { service, prisma } = setupSync();
     await service.dailySync();
     expect(prisma.website.findMany.mock.calls[0][0].where).toEqual({
       status: 'connected',
     });
-    expect(prisma.website.findUniqueOrThrow).toHaveBeenCalledTimes(2);
+    expect(
+      prisma.website.findUniqueOrThrow.mock.calls.map((c) => c[0].where.id),
+    ).toEqual(['w1', 'w2']);
   });
 
   it('ingest từ nguồn ngoài: thành công ghi log; lỗi DB thì ghi log failed và ném lỗi ra', async () => {
@@ -227,12 +228,25 @@ describe('GscSyncService', () => {
 
 describe('parseIsoDay', () => {
   it('nhận YYYY-MM-DD có thật, trả về 00:00 UTC', () => {
-    expect(parseIsoDay('2026-12-13')).toEqual(new Date('2026-12-13T00:00:00.000Z'));
-    expect(parseIsoDay(' 2024-02-29 ')).toEqual(new Date('2024-02-29T00:00:00.000Z'));
+    expect(parseIsoDay('2026-12-13')).toEqual(
+      new Date('2026-12-13T00:00:00.000Z'),
+    );
+    expect(parseIsoDay(' 2024-02-29 ')).toEqual(
+      new Date('2024-02-29T00:00:00.000Z'),
+    );
   });
 
   it('từ chối giá trị lệch cột, ngày không có thật, chuỗi rỗng', () => {
-    for (const raw of ['50', '62', '2026-02-30', '2026-13-01', '13/12/2026', 'No data available', '', undefined]) {
+    for (const raw of [
+      '50',
+      '62',
+      '2026-02-30',
+      '2026-13-01',
+      '13/12/2026',
+      'No data available',
+      '',
+      undefined,
+    ]) {
       expect(parseIsoDay(raw)).toBeNull();
     }
   });

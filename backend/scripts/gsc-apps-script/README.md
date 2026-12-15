@@ -40,6 +40,9 @@ dụng riêng, chỉ cần khai báo quyền trong file manifest (bước 3 dư�
    - `404 Không tìm thấy website` từ backend → `siteUrl` chưa khớp cột GSC
      Property.
    - `401` từ backend → `apiKey` sai.
+   **Lấy bù dữ liệu cũ (backfill):** nếu traffic đã bị hụt nhiều ngày, lần chạy
+   đầu tạm đặt `trafficDays: 120` cho các site (Search Console giữ 16 tháng)
+   → chạy `syncAllSites` một lần → đổi lại `trafficDays: 30`.
 7. Đặt lịch tự động: đồng hồ ⏰ ở sidebar trái → **Add Trigger** → Function
    `syncAllSites` → Event source **Time-driven** → Day timer, chọn khung giờ
    (vd 3h-4h sáng). Miễn phí, không giới hạn.
