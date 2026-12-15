@@ -103,6 +103,12 @@ export function Login() {
           Chỉ dành cho nhân viên Sáng Tạo Việt. Liên hệ quản trị viên nếu bạn
           chưa có tài khoản.
         </p>
+        <Link
+          to="/privacy"
+          className="mt-2 block text-center text-[11px] text-muted underline hover:text-ink"
+        >
+          Chính sách bảo mật
+        </Link>
         <div className="mt-4 flex items-center justify-center gap-2 border-t border-border pt-4 text-[11px] text-muted">
           <span>Phát triển bởi</span>
           <img

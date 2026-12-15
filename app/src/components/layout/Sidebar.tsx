@@ -105,7 +105,7 @@ export function SidebarContent({
       <div className="mt-auto flex flex-col gap-3">
         <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-alt px-3 py-2 text-xs text-muted">
           <GearSix size={14} />
-          Đồng bộ GSC lúc 02:00 hằng ngày
+          Đồng bộ GSC lúc 03:00 hằng ngày
         </div>
         <div className="flex items-center gap-2 px-1 text-[11px] text-muted">
           <span>Phát triển bởi</span>

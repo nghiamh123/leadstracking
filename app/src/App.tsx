@@ -14,6 +14,7 @@ import { AdminSyncLogs } from "./pages/admin/SyncLogs";
 import { AdminLoginLogs } from "./pages/admin/LoginLogs";
 import { Account } from "./pages/Account";
 import { ForgotPassword, ResetPassword, VerifyEmail } from "./pages/EmailLinks";
+import { Privacy } from "./pages/Privacy";
 import { useSession } from "./lib/session";
 
 function ProtectedLayout() {
@@ -36,6 +37,7 @@ function App() {
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/verify-email" element={<VerifyEmail />} />
+      <Route path="/privacy" element={<Privacy />} />
       <Route element={<ProtectedLayout />}>
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/keywords" element={<Keywords />} />
