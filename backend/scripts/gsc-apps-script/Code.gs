@@ -4,9 +4,10 @@
  * Phễu Chuyển Đổi qua POST /api/gsc/ingest.
  *
  * Search Console API KHÔNG nằm trong danh sách Advanced Services có sẵn của Apps Script
- * (khác Sheets/Drive/Gmail...), nên gọi thẳng bằng UrlFetchApp + ScriptApp.getOAuthToken()
- * - vẫn dùng project ẩn của Apps Script, không cần tạo GCP project/thẻ tín dụng riêng.
- * Phải khai báo quyền (oauthScopes) trong appsscript.json - xem README.md.
+ * (khác Sheets/Drive/Gmail...), nên gọi thẳng bằng UrlFetchApp + ScriptApp.getOAuthToken().
+ * Project GCP ẩn mặc định của Apps Script KHÔNG bật được Search Console API (403
+ * accessNotConfigured) - phải gắn script vào 1 GCP project thường đã bật API này
+ * (miễn phí, không cần thẻ). Khai báo quyền (oauthScopes) trong appsscript.json - xem README.md.
  *
  * Thay thế cho add-on "Search Analytics for Sheets" (bị dừng tự refresh ở bản free) -
  * script này chạy độc lập bằng trigger hằng ngày của Apps Script, không phụ thuộc việc
@@ -23,11 +24,14 @@ const CONFIG = {
   // Giá trị GSC_INGEST_API_KEY trong backend/.env
   apiKey: 'PASTE_GSC_INGEST_API_KEY_HERE',
 
-  // Mỗi phần tử là 1 property đã verify trong Search Console của tài khoản Google
-  // đang chạy script này. siteUrl phải khớp CHÍNH XÁC với cột "GSC Property" của
-  // website trong Quản trị → Website (vd "https://vidu.vn/" hoặc "sc-domain:vidu.vn").
+  // Mỗi phần tử là 1 website:
+  // - siteUrl: khớp CHÍNH XÁC cột "GSC Property" của website trong Quản trị → Website
+  //   (giá trị gửi về backend để tìm website).
+  // - gscUrl (tuỳ chọn): property mà tài khoản chạy script xem được trong Search Console,
+  //   khi khác siteUrl (vd app lưu "sc-domain:vidu.vn" nhưng tài khoản chỉ có property
+  //   "https://vidu.vn/"). Chạy listMySites() để xem danh sách property của tài khoản.
   sites: [
-    { siteUrl: 'https://vidu.vn/', trafficDays: 30, keywordsDays: 28 },
+    { siteUrl: 'sc-domain:vidu.vn', gscUrl: 'https://vidu.vn/', trafficDays: 30, keywordsDays: 28 },
   ],
 };
 
@@ -43,8 +47,8 @@ function syncAllSites() {
 }
 
 function syncSite(site) {
-  const trafficRows = fetchSearchAnalytics(site.siteUrl, site.trafficDays, ['date']);
-  const keywordRows = fetchSearchAnalytics(site.siteUrl, site.keywordsDays, ['query']);
+  const trafficRows = fetchSearchAnalytics(site.gscUrl || site.siteUrl, site.trafficDays, ['date']);
+  const keywordRows = fetchSearchAnalytics(site.gscUrl || site.siteUrl, site.keywordsDays, ['query']);
 
   const rangeEnd = addDays(new Date(), -1);
   const rangeStart = addDays(new Date(), -site.keywordsDays);
@@ -133,4 +137,15 @@ function formatDate(date) {
 /** Chạy hàm này thủ công 1 lần để test nhanh, xem log ở View → Logs (Ctrl+Enter). */
 function testFirstSite() {
   syncSite(CONFIG.sites[0]);
+}
+
+/** Liệt kê các property Search Console mà tài khoản đang chạy script xem được (để điền gscUrl). */
+function listMySites() {
+  const res = UrlFetchApp.fetch('https://www.googleapis.com/webmasters/v3/sites', {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    muteHttpExceptions: true,
+  });
+  const sites = JSON.parse(res.getContentText()).siteEntry || [];
+  sites.forEach((s) => Logger.log(`${s.siteUrl} | ${s.permissionLevel}`));
+  Logger.log(`Tổng: ${sites.length} property`);
 }

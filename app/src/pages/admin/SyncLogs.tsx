@@ -82,8 +82,9 @@ export function AdminSyncLogs() {
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-6">
       <p className="text-sm text-muted">
-        Nhật ký đồng bộ dữ liệu Traffic/Từ khóa (đọc từ Google Sheets CSV). Job
-        chạy tự động hằng ngày lúc 02:00.
+        Nhật ký đồng bộ dữ liệu Traffic/Từ khóa. Apps Script đẩy dữ liệu Search
+        Console lên hằng ngày khoảng 03:00; website còn link Sheets CSV được đọc
+        lúc 02:00.
       </p>
 
       <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-surface p-4">
