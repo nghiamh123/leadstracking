@@ -16,6 +16,19 @@ function daysAgo(n: number): Date {
   return d;
 }
 
+/**
+ * Chỉ nhận ngày đúng dạng YYYY-MM-DD và có thật trên lịch. Không dùng thẳng
+ * `new Date(raw)`: V8 coi chuỗi như "50" là năm 1950, nên một Sheet bị lệch
+ * cột (số click rơi vào cột Date) sẽ ghi dòng rác vào những năm rất xa.
+ */
+export function parseIsoDay(raw: string | undefined): Date | null {
+  const value = raw?.trim();
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return null;
+  return date;
+}
+
 @Injectable()
 export class GscSyncService {
   private readonly logger = new Logger(GscSyncService.name);
@@ -113,10 +126,13 @@ export class GscSyncService {
   }
 
   private async applyTraffic(websiteId: string, rows: GscRow[]) {
+    let skipped = 0;
     for (const row of rows) {
-      if (!row.date) continue;
-      const date = new Date(row.date);
-      if (isNaN(date.getTime())) continue;
+      const date = parseIsoDay(row.date);
+      if (!date) {
+        skipped++;
+        continue;
+      }
       await this.prisma.gscDailyTraffic.upsert({
         where: { websiteId_date: { websiteId, date } },
         create: {
@@ -136,8 +152,12 @@ export class GscSyncService {
       });
     }
 
-    await this.writeLog(websiteId, SyncScope.traffic, SyncStatus.success, rows.length);
-    return { ok: true, rows: rows.length };
+    const message = skipped
+      ? `Bỏ qua ${skipped} dòng thiếu ngày hoặc ngày không đúng dạng YYYY-MM-DD (kiểm tra cột Date trong nguồn).`
+      : undefined;
+    if (skipped) this.logger.warn(`Website ${websiteId}: ${message}`);
+    await this.writeLog(websiteId, SyncScope.traffic, SyncStatus.success, rows.length, message);
+    return { ok: true, rows: rows.length, skipped };
   }
 
   private async applyKeywords(websiteId: string, rows: GscRow[], rangeStart: Date, rangeEnd: Date) {
