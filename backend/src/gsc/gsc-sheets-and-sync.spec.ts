@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GscSheetsService, type GscRow } from './gsc-sheets.service.js';
-import { GscSyncService } from './gsc-sync.service.js';
+import { GscSyncService, parseIsoDay } from './gsc-sync.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
 const csv = (text: string) => Buffer.from(text, 'utf-8');
@@ -111,6 +111,9 @@ function setupSync(website: Record<string, unknown> = {}) {
   const trafficRows: GscRow[] = [
     { date: '2026-11-01', clicks: 1, impressions: 2, ctr: 0.5, position: 3 },
     { date: 'not-a-date', clicks: 1, impressions: 2, ctr: 0, position: 0 },
+    // Sheet lệch cột: số click rơi vào cột Date - new Date('50') ra năm 1950.
+    { date: '50', clicks: 1, impressions: 2, ctr: 0, position: 0 },
+    { date: '2026-02-30', clicks: 1, impressions: 2, ctr: 0, position: 0 },
     { clicks: 1, impressions: 2, ctr: 0, position: 0 },
   ];
   const keywordRows: GscRow[] = [
@@ -133,10 +136,16 @@ describe('GscSyncService', () => {
     const { service, prisma } = setupSync();
     const res = await service.syncWebsite('w1');
     expect(res).toEqual({
-      traffic: { ok: true, rows: 3 },
+      traffic: { ok: true, rows: 5, skipped: 4 },
       keywords: { ok: true, rows: 2 },
     });
     expect(prisma.gscDailyTraffic.upsert).toHaveBeenCalledTimes(1);
+    expect(
+      prisma.gscDailyTraffic.upsert.mock.calls[0][0].create.date,
+    ).toEqual(new Date('2026-11-01T00:00:00.000Z'));
+    expect(prisma.syncLog.create.mock.calls[0][0].data.message).toContain(
+      'Bỏ qua 4 dòng',
+    );
     expect(prisma.gscKeyword.upsert).toHaveBeenCalledTimes(1);
     expect(prisma.gscKeyword.deleteMany.mock.calls[0][0].where).toMatchObject({
       websiteId: 'w1',
@@ -189,7 +198,8 @@ describe('GscSyncService', () => {
     const { service, prisma, trafficRows, keywordRows } = setupSync();
     expect(await service.ingestTraffic('w1', trafficRows)).toEqual({
       ok: true,
-      rows: 3,
+      rows: 5,
+      skipped: 4,
     });
     const start = new Date('2026-10-01');
     const end = new Date('2026-10-28');
@@ -212,5 +222,18 @@ describe('GscSyncService', () => {
     expect(
       prisma.syncLog.create.mock.calls.slice(-2).map((c) => c[0].data.status),
     ).toEqual(['failed', 'failed']);
+  });
+});
+
+describe('parseIsoDay', () => {
+  it('nhận YYYY-MM-DD có thật, trả về 00:00 UTC', () => {
+    expect(parseIsoDay('2026-12-13')).toEqual(new Date('2026-12-13T00:00:00.000Z'));
+    expect(parseIsoDay(' 2024-02-29 ')).toEqual(new Date('2024-02-29T00:00:00.000Z'));
+  });
+
+  it('từ chối giá trị lệch cột, ngày không có thật, chuỗi rỗng', () => {
+    for (const raw of ['50', '62', '2026-02-30', '2026-13-01', '13/12/2026', 'No data available', '', undefined]) {
+      expect(parseIsoDay(raw)).toBeNull();
+    }
   });
 });
