@@ -100,7 +100,38 @@ describe('DashboardService', () => {
       { id: 'w2', name: 'B', domain: 'b.vn' },
     ]);
     expect(res.data[0]).toEqual({ date: '2026-11-01', w1: 10, w2: 5 });
-    expect(res.data[2]).toEqual({ date: '2026-11-03', w1: 7, w2: 0 });
+    // w2 chỉ có dữ liệu tới 01/11 nên các ngày sau là null (đường dừng), không phải 0.
+    expect(res.data[2]).toEqual({ date: '2026-11-03', w1: 7, w2: null });
+  });
+
+  it('trend: cắt các ngày cuối chưa có dữ liệu (GSC trễ) thay vì vẽ thành 0', async () => {
+    const { service } = setup();
+    const res = await service.trend(sales, { start: '2026-11-01', end: '2026-11-05', websiteId: 'w1' });
+    expect(res.map((p) => p.date)).toEqual(['2026-11-01', '2026-11-02', '2026-11-03']);
+  });
+
+  it('trend: Lead/Đơn mới hơn ngày GSC cuối thì vẫn hiện, traffic ngày đó = null', async () => {
+    const { service, prisma } = setup();
+    prisma.lead.findMany.mockResolvedValue([{ date: d('2026-11-04') }]);
+    const res = await service.trend(sales, { start: '2026-11-01', end: '2026-11-05', websiteId: 'w1' });
+    expect(res.at(-1)).toEqual({ date: '2026-11-04', clicks: null, leads: 1, orders: 0 });
+    expect(res[2].clicks).toBe(7);
+  });
+
+  it('trend: khoảng chọn không có dữ liệu nào thì giữ đủ ngày, giá trị 0', async () => {
+    const { service, prisma } = setup();
+    prisma.gscDailyTraffic.findMany.mockResolvedValue([]);
+    prisma.lead.findMany.mockResolvedValue([]);
+    prisma.order.findMany.mockResolvedValue([]);
+    const res = await service.trend(sales, { ...range, websiteId: 'w1' });
+    expect(res).toHaveLength(3);
+    expect(res[2]).toEqual({ date: '2026-11-03', clicks: 0, leads: 0, orders: 0 });
+  });
+
+  it('trendByWebsite: dừng ở ngày muộn nhất mà có website còn dữ liệu', async () => {
+    const { service } = setup();
+    const res = await service.trendByWebsite({ start: '2026-11-01', end: '2026-11-06' });
+    expect(res.data.map((r) => r.date)).toEqual(['2026-11-01', '2026-11-02', '2026-11-03']);
   });
 
   it('byWebsite: gom nhóm theo website (không N+1), tỉ lệ chuyển đổi, chia cho 0 thì = 0', async () => {

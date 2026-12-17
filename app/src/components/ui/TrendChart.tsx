@@ -12,7 +12,7 @@ import { formatDateShort, formatNumber } from "../../lib/format";
 
 export interface TrendPoint {
   date: string;
-  clicks: number;
+  clicks: number | null;
   leads: number;
   orders: number;
 }

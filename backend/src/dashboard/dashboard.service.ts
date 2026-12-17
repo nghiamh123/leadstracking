@@ -21,6 +21,23 @@ function listDates(start: string, end: string): string[] {
   return dates;
 }
 
+/**
+ * Search Console trả số liệu trễ 1-2 ngày: không cắt thì các ngày cuối khoảng chọn
+ * (chưa có dữ liệu) bị vẽ thành 0, đường biểu đồ cắm xuống. Cắt danh sách ngày tới
+ * ngày muộn nhất còn dữ liệu; khoảng chọn không có dữ liệu nào thì giữ nguyên.
+ */
+function trimToLastData(dates: string[], lastDataDate: string | undefined): string[] {
+  if (!lastDataDate) return dates;
+  return dates.filter((date) => date <= lastDataDate);
+}
+
+/** Ngày (YYYY-MM-DD) muộn nhất trong các danh sách; so sánh chuỗi ISO là đủ. */
+function latestDate(...lists: Iterable<string>[]): string | undefined {
+  let max: string | undefined;
+  for (const list of lists) for (const date of list) if (!max || date > max) max = date;
+  return max;
+}
+
 @Injectable()
 export class DashboardService {
   constructor(private prisma: PrismaService) {}
@@ -35,7 +52,6 @@ export class DashboardService {
   }
 
   async trend(user: JwtPayload, query: DashboardQuery) {
-    const dates = listDates(query.start, query.end);
 
     const [traffic, leads, orders] = await Promise.all([
       this.prisma.gscDailyTraffic.findMany({
@@ -59,9 +75,15 @@ export class DashboardService {
     const clicksByDate = sumByDate(traffic, (t) => t.clicks);
     const leadsByDate = sumByDate(leads, () => 1);
     const ordersByDate = sumByDate(orders, () => 1);
+    const lastTrafficDate = latestDate(clicksByDate.keys());
+    const dates = trimToLastData(
+      listDates(query.start, query.end),
+      latestDate(clicksByDate.keys(), leadsByDate.keys(), ordersByDate.keys()),
+    );
     return dates.map((date) => ({
       date,
-      clicks: clicksByDate.get(date) ?? 0,
+      // Sau ngày GSC cuối cùng (Lead/Đơn mới hơn) thì để null: đường traffic dừng lại thay vì rơi về 0.
+      clicks: lastTrafficDate && date > lastTrafficDate ? null : (clicksByDate.get(date) ?? 0),
       leads: leadsByDate.get(date) ?? 0,
       orders: ordersByDate.get(date) ?? 0,
     }));
@@ -69,7 +91,6 @@ export class DashboardService {
 
   /** Traffic theo ngày, tách riêng từng website (dùng cho chart nhiều đường khi xem "Tất cả website"). */
   async trendByWebsite(query: { start: string; end: string }) {
-    const dates = listDates(query.start, query.end);
     const [websites, traffic] = await Promise.all([
       this.prisma.website.findMany({
         orderBy: { name: 'asc' },
@@ -82,13 +103,21 @@ export class DashboardService {
     ]);
 
     const clicks = new Map<string, number>();
+    const lastDateBySite = new Map<string, string>();
     for (const t of traffic) {
-      const key = `${t.websiteId}|${t.date.toISOString().slice(0, 10)}`;
+      const date = t.date.toISOString().slice(0, 10);
+      const key = `${t.websiteId}|${date}`;
       clicks.set(key, (clicks.get(key) ?? 0) + t.clicks);
+      if (date > (lastDateBySite.get(t.websiteId) ?? '')) lastDateBySite.set(t.websiteId, date);
     }
+    const dates = trimToLastData(listDates(query.start, query.end), latestDate(lastDateBySite.values()));
     const data = dates.map((date) => {
-      const row: Record<string, string | number> = { date };
-      for (const site of websites) row[site.id] = clicks.get(`${site.id}|${date}`) ?? 0;
+      const row: Record<string, string | number | null> = { date };
+      for (const site of websites) {
+        const last = lastDateBySite.get(site.id);
+        // Website có dữ liệu tới ngày sớm hơn các website khác: dừng đường ở ngày cuối của nó.
+        row[site.id] = last && date > last ? null : (clicks.get(`${site.id}|${date}`) ?? 0);
+      }
       return row;
     });
 

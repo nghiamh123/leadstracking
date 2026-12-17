@@ -219,7 +219,8 @@ export interface DashboardSummary {
 }
 export interface TrendPoint {
   date: string;
-  clicks: number;
+  /** null = sau ngày GSC cuối cùng (Search Console trễ 1-2 ngày). */
+  clicks: number | null;
   leads: number;
   orders: number;
 }
@@ -236,7 +237,7 @@ export interface WebsiteFunnelRow {
 
 export interface WebsiteTrendPoint {
   date: string;
-  [websiteId: string]: string | number;
+  [websiteId: string]: string | number | null;
 }
 export interface WebsiteTrendResponse {
   websites: { id: string; name: string; domain: string }[];

@@ -96,7 +96,7 @@ export function WebsiteTrendChart({
               boxShadow: "none",
             }}
             labelFormatter={(v) => formatDateShort(String(v))}
-            formatter={(value) => formatNumber(Number(value))}
+            formatter={(value) => (value == null ? "–" : formatNumber(Number(value)))}
           />
           {websites
             .filter((w) => !hidden.has(w.id))
