@@ -109,7 +109,7 @@ export function Keywords() {
             <thead>
               <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted">
                 {columns.map((col) => (
-                  <th key={col.key} className="px-6 py-3 font-medium">
+                  <th key={col.key} className="whitespace-nowrap px-6 py-3 font-medium">
                     <button
                       onClick={() => toggleSort(col.key)}
                       className="inline-flex items-center gap-1 hover:text-ink-soft"
@@ -124,8 +124,8 @@ export function Keywords() {
                     </button>
                   </th>
                 ))}
-                <th className="px-6 py-3 font-medium">Website</th>
-                <th className="px-6 py-3 font-medium">Phân loại</th>
+                <th className="whitespace-nowrap px-6 py-3 font-medium">Website</th>
+                <th className="whitespace-nowrap px-6 py-3 font-medium">Phân loại</th>
               </tr>
             </thead>
             <tbody>
@@ -137,15 +137,18 @@ export function Keywords() {
                       key={`${r.websiteId}-${r.query}`}
                       className="border-b border-border last:border-0"
                     >
-                      <td className="px-6 py-3 text-ink-soft">{r.query}</td>
-                      <td className="px-6 py-3 tabular-nums">
+                      {/* Từ khóa dài xuống dòng trong cột, không kéo giãn cả bảng. */}
+                      <td className="min-w-[200px] max-w-[360px] px-6 py-3 text-ink-soft [overflow-wrap:anywhere]">
+                        {r.query}
+                      </td>
+                      <td className="whitespace-nowrap px-6 py-3 tabular-nums">
                         {formatNumber(r.impressions)}
                       </td>
-                      <td className="px-6 py-3 tabular-nums">{formatNumber(r.clicks)}</td>
-                      <td className="px-6 py-3 tabular-nums">{formatPercent(r.ctr)}</td>
-                      <td className="px-6 py-3 tabular-nums">{r.position}</td>
-                      <td className="px-6 py-3 text-muted">{r.websiteName}</td>
-                      <td className="px-6 py-3">
+                      <td className="whitespace-nowrap px-6 py-3 tabular-nums">{formatNumber(r.clicks)}</td>
+                      <td className="whitespace-nowrap px-6 py-3 tabular-nums">{formatPercent(r.ctr)}</td>
+                      <td className="whitespace-nowrap px-6 py-3 tabular-nums">{r.position}</td>
+                      <td className="whitespace-nowrap px-6 py-3 text-muted">{r.websiteName}</td>
+                      <td className="whitespace-nowrap px-6 py-3">
                         {tag ? <Badge tone={tag.tone}>{tag.label}</Badge> : "—"}
                       </td>
                     </tr>
