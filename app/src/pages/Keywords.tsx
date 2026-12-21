@@ -137,8 +137,9 @@ export function Keywords() {
                       key={`${r.websiteId}-${r.query}`}
                       className="border-b border-border last:border-0"
                     >
-                      {/* Từ khóa dài xuống dòng trong cột, không kéo giãn cả bảng. */}
-                      <td className="min-w-[200px] max-w-[360px] px-6 py-3 text-ink-soft [overflow-wrap:anywhere]">
+                      {/* Từ khóa dài xuống dòng trong cột, không kéo giãn cả bảng. Cần whitespace-normal
+                          vì index.css đặt nowrap cho mọi ô bảng. */}
+                      <td className="min-w-[200px] max-w-[360px] whitespace-normal px-6 py-3 text-ink-soft [overflow-wrap:anywhere]">
                         {r.query}
                       </td>
                       <td className="whitespace-nowrap px-6 py-3 tabular-nums">
