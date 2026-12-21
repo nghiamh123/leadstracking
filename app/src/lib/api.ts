@@ -162,6 +162,8 @@ export interface HostingInput {
   username?: string;
   /** Khi sửa: không gửi = giữ nguyên, chuỗi rỗng = xoá mật khẩu đã lưu. */
   password?: string;
+  /** API token cPanel, quy ước giống password. */
+  apiToken?: string;
   note?: string;
 }
 

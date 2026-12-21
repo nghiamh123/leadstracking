@@ -23,7 +23,7 @@ export function StorageCell({ hosting, sharedBy }: { hosting: HostingAccount; sh
   const { current, change, error } = storage;
   if (!current) {
     if (error) return <p className="max-w-[220px] whitespace-normal text-xs text-pale-red-ink">{error}</p>;
-    const ready = hosting.hasPassword && hosting.username;
+    const ready = (hosting.hasPassword || hosting.hasApiToken) && hosting.username;
     return <span className="text-xs text-muted">{ready ? "Chưa đo" : "Cần lưu tài khoản và mật khẩu"}</span>;
   }
 

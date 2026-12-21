@@ -70,6 +70,20 @@ describe('HostingsService', () => {
     expect(prisma.hostingAccount.update.mock.calls[1][0].data.passwordEncrypted).toBeNull();
   });
 
+  it('API token lưu mã hoá, không trả về trong kết quả; để trống khi sửa thì giữ nguyên', async () => {
+    const { service, prisma } = setup();
+    const created = await service.create({ websiteId: 'w1', loginUrl: 'https://host.vn:2083', apiToken: ' TOKEN1 ' });
+    const { apiTokenEncrypted } = prisma.hostingAccount.create.mock.calls[0][0].data;
+    expect(decryptSecret(apiTokenEncrypted, parseSecretKey(KEY_HEX)!)).toBe('TOKEN1');
+    expect(created).not.toHaveProperty('apiTokenEncrypted');
+    expect(created).toMatchObject({ hasApiToken: true, hasPassword: false });
+
+    await service.update('h1', { note: 'x' });
+    expect(prisma.hostingAccount.update.mock.calls[0][0].data.apiTokenEncrypted).toBeUndefined();
+    await service.update('h1', { apiToken: '' });
+    expect(prisma.hostingAccount.update.mock.calls[1][0].data.apiTokenEncrypted).toBeNull();
+  });
+
   it('đổi sang hosting khác thì xoá số dung lượng cũ, sửa thông tin khác thì giữ', async () => {
     const { service, prisma } = setup();
     await service.create({ websiteId: 'w1', loginUrl: 'https://host.vn:2083', username: 'abc' });

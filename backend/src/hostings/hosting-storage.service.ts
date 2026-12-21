@@ -12,12 +12,14 @@ import {
   fetchQuota,
   fetchSiteSizes,
   openSession,
-  type CpanelLogin,
+  tokenSession,
+  type CpanelSession,
 } from './cpanel-client.js';
 
 interface Hosting {
   id: string;
   passwordEncrypted: string | null;
+  apiTokenEncrypted: string | null;
   website: { domain: string };
 }
 
@@ -46,7 +48,7 @@ export class HostingStorageService {
   }
 
   /**
-   * Đo mọi hosting cPanel đã lưu mật khẩu. Bấm nút khi đang đo thì chờ chung lượt đó: đăng nhập dồn dập
+   * Đo mọi hosting cPanel đã lưu API token hoặc mật khẩu. Bấm nút khi đang đo thì chờ chung lượt đó: đăng nhập dồn dập
    * bằng mật khẩu sai có thể khiến hosting khoá IP máy chủ.
    */
   syncAll(): Promise<void> {
@@ -58,13 +60,14 @@ export class HostingStorageService {
 
   private async run() {
     const rows = await this.prisma.hostingAccount.findMany({
-      // Trong một tài khoản dùng chung, mật khẩu sửa gần nhất là cái đáng tin nhất.
+      // Trong một tài khoản dùng chung, token/mật khẩu sửa gần nhất là cái đáng tin nhất.
       orderBy: { updatedAt: 'desc' },
       select: {
         id: true,
         loginUrl: true,
         username: true,
         passwordEncrypted: true,
+        apiTokenEncrypted: true,
         website: { select: { domain: true } },
       },
     });
@@ -83,13 +86,16 @@ export class HostingStorageService {
 
   /** Nhiều website chung một tài khoản hosting chỉ đăng nhập một lần, rồi ghi cho từng website. */
   private async syncAccount({ origin, username, hostings }: Account) {
-    const encrypted = hostings.find((h) => h.passwordEncrypted)?.passwordEncrypted;
-    if (!encrypted) return;
+    const apiToken = hostings.find((h) => h.apiTokenEncrypted)?.apiTokenEncrypted;
+    const password = hostings.find((h) => h.passwordEncrypted)?.passwordEncrypted;
+    if (!apiToken && !password) return;
 
     const checkedAt = new Date();
     try {
-      const login = { origin, username, password: this.decrypt(encrypted) };
-      const { quota, sizes } = await this.measure(login);
+      const session = apiToken
+        ? tokenSession(origin, username, this.decrypt(apiToken))
+        : await openSession({ origin, username, password: this.decrypt(password!) });
+      const { quota, sizes } = await this.measure(session, origin);
       await this.save(hostings, checkedAt, (h) => ({
         ...quota,
         siteMb: sizes.get(normalizeDomain(h.website.domain)) ?? null,
@@ -104,13 +110,12 @@ export class HostingStorageService {
     }
   }
 
-  private async measure(login: CpanelLogin) {
-    const session = await openSession(login);
+  private async measure(session: CpanelSession, origin: string) {
     try {
       const quota = await fetchQuota(session);
       const sizes = await fetchSiteSizes(session).catch((err: Error) => {
         // Phần phụ: thiếu nó thì vẫn có dung lượng cả tài khoản.
-        this.logger.warn(`Không tách được dung lượng từng web ở ${login.origin}: ${err.message}`);
+        this.logger.warn(`Không tách được dung lượng từng web ở ${origin}: ${err.message}`);
         return new Map<string, number>();
       });
       return { quota, sizes };
@@ -138,7 +143,7 @@ export class HostingStorageService {
     try {
       return decryptSecret(encrypted, this.key);
     } catch {
-      throw new CpanelError('Không giải mã được mật khẩu đã lưu, hãy nhập lại mật khẩu');
+      throw new CpanelError('Không giải mã được mật khẩu hoặc API token đã lưu, hãy nhập lại');
     }
   }
 }

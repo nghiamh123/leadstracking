@@ -20,6 +20,7 @@ type HostingRow = {
   loginUrl: string;
   username: string | null;
   passwordEncrypted: string | null;
+  apiTokenEncrypted: string | null;
   note: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -65,6 +66,7 @@ export class HostingsService {
         loginUrl: dto.loginUrl.trim(),
         username: dto.username?.trim() || null,
         passwordEncrypted: dto.password ? this.encrypt(dto.password) : null,
+        apiTokenEncrypted: dto.apiToken?.trim() ? this.encrypt(dto.apiToken.trim()) : null,
         note: dto.note?.trim() || null,
       },
       include: { website: { select: { id: true, name: true, domain: true } } },
@@ -76,9 +78,9 @@ export class HostingsService {
     const current = await this.assertExists(id);
     if (dto.websiteId) await this.assertWebsite(dto.websiteId);
 
-    // password: undefined = giữ nguyên, "" = xoá, còn lại = thay mới.
-    const passwordEncrypted =
-      dto.password === undefined ? undefined : dto.password ? this.encrypt(dto.password) : null;
+    // password, apiToken: undefined = giữ nguyên, "" = xoá, còn lại = thay mới.
+    const secret = (value: string | undefined) =>
+      value === undefined ? undefined : value ? this.encrypt(value) : null;
 
     const row = await this.prisma.hostingAccount.update({
       where: { id },
@@ -87,7 +89,8 @@ export class HostingsService {
         label: dto.label?.trim() || undefined,
         loginUrl: dto.loginUrl?.trim(),
         username: dto.username !== undefined ? dto.username.trim() || null : undefined,
-        passwordEncrypted,
+        passwordEncrypted: secret(dto.password),
+        apiTokenEncrypted: secret(dto.apiToken?.trim()),
         note: dto.note !== undefined ? dto.note.trim() || null : undefined,
         // Đổi sang hosting hoặc website khác thì số cũ không còn so sánh được.
         storageDays: pointsElsewhere(current, dto) ? { deleteMany: {} } : undefined,
@@ -136,8 +139,13 @@ export class HostingsService {
   }
 }
 
-function toPublic({ passwordEncrypted, storageDays = [], ...rest }: HostingRow) {
-  return { ...rest, hasPassword: !!passwordEncrypted, storage: summarizeStorage(rest.loginUrl, storageDays) };
+function toPublic({ passwordEncrypted, apiTokenEncrypted, storageDays = [], ...rest }: HostingRow) {
+  return {
+    ...rest,
+    hasPassword: !!passwordEncrypted,
+    hasApiToken: !!apiTokenEncrypted,
+    storage: summarizeStorage(rest.loginUrl, storageDays),
+  };
 }
 
 function pointsElsewhere(current: HostingRow, dto: UpdateHostingDto): boolean {

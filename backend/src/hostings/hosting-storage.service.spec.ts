@@ -56,6 +56,7 @@ function hosting(id: string, domain: string, extra: object = {}) {
     loginUrl: 'https://host.vn:2083/',
     username: 'abc',
     passwordEncrypted: secret('p@ss') as string | null,
+    apiTokenEncrypted: null as string | null,
     website: { domain },
     ...extra,
   };
@@ -134,6 +135,47 @@ describe('HostingStorageService', () => {
     await service.syncAll();
     expect(saved().h1).toEqual({ error: 'Hosting báo sai tài khoản hoặc mật khẩu' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('tài khoản bật 2 lớp: chỉ có mật khẩu thì báo cần API token', async () => {
+    mockCpanel({ quota: () => new Response('<html><title>cPanel Login Security</title>') });
+    const { service, saved } = setup([hosting('h1', 'a.vn')]);
+    await service.syncAll();
+    expect(saved().h1).toEqual({ error: 'Tài khoản bật xác thực 2 lớp: bấm Sửa để thêm API token cPanel' });
+  });
+
+  it('có API token ở một web thì cả tài khoản đo bằng token, không đăng nhập bằng mật khẩu', async () => {
+    const fetchMock = vi.fn(async (input: string, _init: RequestInit) => {
+      if (input.includes('get_quota_info')) return json({ status: 1, data: quota });
+      if (input.includes('domains_data')) return json({ status: 1, data: domains });
+      return json({ cpanelresult: { data: [disk] } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { service, saved } = setup([
+      hosting('h1', 'a.vn'),
+      hosting('h2', 'b.vn', { apiTokenEncrypted: secret('TOKEN1') }),
+    ]);
+    await service.syncAll();
+
+    expect(fetchMock.mock.calls.map(([url]) => url.split('?')[0])).toEqual([
+      'https://host.vn:2083/execute/Quota/get_quota_info',
+      'https://host.vn:2083/execute/DomainInfo/domains_data',
+      'https://host.vn:2083/json-api/cpanel',
+    ]);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init.headers).get('Authorization')).toBe('cpanel abc:TOKEN1');
+    }
+    expect(saved().h1).toMatchObject({ usedMb: 512.5, siteMb: 300, error: null });
+  });
+
+  it.each([
+    ['mã 401', () => json({}, 401)],
+    ['trang đăng nhập', () => new Response('<title>cPanel Login</title>')],
+  ])('API token bị từ chối (%s) thì báo đúng token', async (_, response) => {
+    vi.stubGlobal('fetch', vi.fn(async () => response()));
+    const { service, saved } = setup([hosting('h1', 'a.vn', { apiTokenEncrypted: secret('T') })]);
+    await service.syncAll();
+    expect(saved().h1).toEqual({ error: 'Hosting không nhận API token: token sai, hết hạn hoặc đã bị xoá' });
   });
 
   it('bị từ chối vì lý do khác thì không đổ cho mật khẩu, kèm mã lý do nếu có', async () => {
