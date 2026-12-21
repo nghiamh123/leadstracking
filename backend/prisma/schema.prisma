@@ -34,6 +34,8 @@ enum WebsiteStatus {
 enum SyncScope {
   traffic
   keywords
+  /// Tín hiệu liên hệ lấy từ GA4.
+  signals
 }
 
 enum SyncStatus {
@@ -185,6 +187,7 @@ model Website {
   loginEvents  LoginEvent[]
   tickets      Ticket[]
   signals      SignalEvent[]
+  ga4Signals   Ga4SignalDaily[]
 
   @@map("websites")
 }
@@ -563,6 +566,26 @@ model SignalEvent {
   @@index([websiteId, occurredAt])
   @@index([occurredAt])
   @@map("signal_events")
+}
+
+/// Tín hiệu liên hệ theo ngày lấy từ GA4, do Apps Script đẩy lên (scripts/ga4-apps-script). Tách khỏi
+/// signal_events vì GA4 chỉ có số tổng, không có từng lượt.
+model Ga4SignalDaily {
+  id          String       @id @default(cuid())
+  websiteId   String       @map("website_id")
+  date        DateTime     @db.Date
+  type        SignalType
+  source      SignalSource
+  /// Trang đầu tiên của phiên; chuỗi rỗng = GA4 không biết trang nào.
+  landingPath String       @map("landing_path")
+  /// Số phiên có loại tín hiệu này.
+  count       Int
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@unique([websiteId, date, type, source, landingPath])
+  @@index([date])
+  @@map("ga4_signal_daily")
 }
 
 /// Người dùng mở trang nào trong app - để biết tính năng nào thật sự được dùng. Tự xoá sau 90 ngày.

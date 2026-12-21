@@ -18,6 +18,12 @@ const statusLabel: Record<SyncLogEntry["status"], string> = {
   running: "Đang chạy",
 };
 
+const scopeLabel: Record<SyncLogEntry["scope"], string> = {
+  traffic: "Traffic tổng",
+  keywords: "Từ khóa",
+  signals: "Tín hiệu (GA4)",
+};
+
 export function AdminSyncLogs() {
   const { websites } = useWebsites();
   const [logs, setLogs] = useState<SyncLogEntry[]>([]);
@@ -82,9 +88,9 @@ export function AdminSyncLogs() {
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-6">
       <p className="text-sm text-muted">
-        Nhật ký đồng bộ dữ liệu Traffic/Từ khóa. Apps Script đẩy dữ liệu Search
-        Console lên hằng ngày khoảng 03:00; website còn link Sheets CSV được đọc
-        lúc 02:00.
+        Nhật ký đồng bộ dữ liệu Traffic/Từ khóa và Tín hiệu. Apps Script đẩy dữ liệu
+        Search Console lên hằng ngày khoảng 03:00, GA4 khoảng 04:00; website còn link
+        Sheets CSV được đọc lúc 02:00.
       </p>
 
       <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-surface p-4">
@@ -147,7 +153,7 @@ export function AdminSyncLogs() {
                       {websites.find((w) => w.id === log.websiteId)?.name}
                     </td>
                     <td className="px-6 py-3 text-muted">
-                      {log.scope === "traffic" ? "Traffic tổng" : "Từ khóa"}
+                      {scopeLabel[log.scope]}
                     </td>
                     <td className="px-6 py-3 tabular-nums">{log.rows}</td>
                     <td className="px-6 py-3">
@@ -161,7 +167,8 @@ export function AdminSyncLogs() {
                       </div>
                     </td>
                     <td className="px-6 py-3 text-right">
-                      {log.status === "failed" && (
+                      {/* Tín hiệu do Apps Script đẩy lên, app không tự lấy lại được. */}
+                      {log.status === "failed" && log.scope !== "signals" && (
                         <button
                           onClick={() => rerun(log.id)}
                           disabled={rerunningId === log.id}

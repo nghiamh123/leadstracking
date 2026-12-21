@@ -71,7 +71,7 @@ export function Dashboard() {
   const trendByWebsite = overview?.trendByWebsite ?? emptyWebsiteTrend;
   const websiteRows = overview?.byWebsite ?? [];
 
-  // Chỉ thêm tầng Tín hiệu khi đã có website gắn mã đo; tỷ lệ chỉ đúng khi mọi website đang xem
+  // Chỉ thêm tầng Tín hiệu khi đã có website đo được; tỷ lệ chỉ đúng khi mọi website đang xem
   // đều đã gắn và đã đo suốt khoảng thời gian chọn.
   const signals = overview?.signals;
   const sitesInView = filters.websiteId ? 1 : websites.length;
@@ -198,7 +198,7 @@ export function Dashboard() {
         />
         {hasSignals && !signalsComparable && (
           <p className="mt-4 text-xs text-muted">
-            Chưa tính tỷ lệ qua tầng Tín hiệu vì mã đo chưa phủ hết website hoặc chưa đủ khoảng thời gian đang xem.
+            Chưa tính tỷ lệ qua tầng Tín hiệu vì còn website chưa đo được, hoặc chưa đủ khoảng thời gian đang xem.
           </p>
         )}
       </div>
@@ -259,7 +259,7 @@ export function Dashboard() {
                   <td className="px-6 py-3 tabular-nums">{formatNumber(r.clicks)}</td>
                   <td
                     className="px-6 py-3 tabular-nums"
-                    title={r.signalCount === null ? "Website chưa gắn mã đo tín hiệu" : undefined}
+                    title={r.signalCount === null ? "Website chưa đo được tín hiệu" : undefined}
                   >
                     {r.signalCount === null ? "—" : formatNumber(r.signalCount)}
                   </td>

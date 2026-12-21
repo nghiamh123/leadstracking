@@ -5,7 +5,7 @@ import { Modal } from "../../components/ui/Modal";
 import { Pagination, DEFAULT_PAGE_SIZE_OPTIONS } from "../../components/ui/Pagination";
 import { useWebsites } from "../../lib/hooks";
 import { websitesApi, loginEventsApi, signalsApi, signalSnippet, ApiError } from "../../lib/api";
-import type { LoginTrackingStatus } from "../../lib/api";
+import type { LoginTrackingStatus, SignalStatus } from "../../lib/api";
 import type { Website } from "../../lib/types";
 
 const statusTone: Record<Website["status"], "green" | "red" | "yellow"> = {
@@ -45,7 +45,7 @@ export function AdminWebsites() {
   const { websites, loading, reload } = useWebsites();
   // Website nào đã báo lượt đăng nhập admin về LeadsTracking (= đã cài tracking) và lần gần nhất.
   const [loginStatus, setLoginStatus] = useState<Record<string, LoginTrackingStatus>>({});
-  const [signalStatus, setSignalStatus] = useState<Record<string, LoginTrackingStatus>>({});
+  const [signalStatus, setSignalStatus] = useState<Record<string, SignalStatus>>({});
   useEffect(() => {
     loginEventsApi
       .statusByWebsite()
@@ -321,6 +321,13 @@ export function AdminWebsites() {
                             })}`}
                           >
                             <Badge tone="green">{`${signalStatus[w.id].eventCount} tín hiệu`}</Badge>
+                          </span>
+                        )}
+                        {signalStatus[w.id]?.ga4LastDate && (
+                          <span
+                            title={`Lượt bấm gần nhất GA4 ghi nhận: ${signalStatus[w.id].ga4LastDate!.split("-").reverse().join("/")}`}
+                          >
+                            <Badge tone="blue">Có số GA4</Badge>
                           </span>
                         )}
                         <button

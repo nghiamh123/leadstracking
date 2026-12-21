@@ -26,7 +26,8 @@ function setup() {
         Promise.resolve(where.id === 'w1' ? { id: 'w1', domain: 'https://www.GomSu.vn' } : null),
       ),
     },
-    signalEvent: { createMany: vi.fn().mockResolvedValue({ count: 1 }), groupBy: vi.fn() },
+    signalEvent: { createMany: vi.fn().mockResolvedValue({ count: 1 }), groupBy: vi.fn().mockResolvedValue([]) },
+    ga4SignalDaily: { groupBy: vi.fn().mockResolvedValue([]) },
   };
   return { service: new SignalsService(prisma as unknown as PrismaService), prisma };
 }
@@ -133,6 +134,92 @@ describe('SignalsService số liệu', () => {
       gte: new Date('2026-11-30T17:00:00Z'),
       lt: new Date('2026-12-02T17:00:00Z'),
     });
+  });
+});
+
+describe('SignalsService gộp GA4', () => {
+  const range = { start: '2026-12-01', end: '2026-12-20' };
+
+  it('website chỉ có GA4 vẫn có số liệu; website chưa đo được thì không có mặt', async () => {
+    const { service, prisma } = setup();
+    prisma.ga4SignalDaily.groupBy
+      .mockResolvedValueOnce([{ websiteId: 'w2', _min: { date: new Date('2026-07-01') } }])
+      .mockResolvedValueOnce([{ websiteId: 'w2', _sum: { count: 9 } }]);
+    expect([...(await service.countBySite(range))]).toEqual([['w2', 9]]);
+  });
+
+  it('website đã gắn lt.js: từ ngày gắn (giờ VN) bỏ số GA4 để không đếm hai lần', async () => {
+    const { service, prisma } = setup();
+    // 18:00 UTC ngày 9 = 01:00 ngày 10 giờ VN.
+    prisma.signalEvent.groupBy.mockResolvedValueOnce([
+      { websiteId: 'w1', _min: { occurredAt: new Date('2026-12-09T18:00:00Z') } },
+    ]);
+    await service.countBySite(range);
+    const cutover = [{ websiteId: 'w1', date: { gte: new Date('2026-12-10') } }];
+    for (const [arg] of prisma.ga4SignalDaily.groupBy.mock.calls) expect(arg.where.NOT).toEqual(cutover);
+  });
+
+  it('report cộng hai nguồn theo loại, nguồn khách và trang; mốc bắt đầu là nguồn sớm nhất', async () => {
+    const { service, prisma } = setup();
+    const lt = (rows: object[]) => rows.map((r) => ({ ...r, _count: { _all: 2 } }));
+    const ga4 = (rows: object[]) => rows.map((r) => ({ ...r, _sum: { count: 5 } }));
+    prisma.signalEvent.groupBy
+      .mockResolvedValueOnce([{ websiteId: 'w1', _min: { occurredAt: new Date('2026-12-10T03:00:00Z') } }])
+      .mockResolvedValueOnce(lt([{ type: 'zalo' }, { type: 'call' }]))
+      .mockResolvedValueOnce(lt([{ source: 'organic' }, { source: 'ads' }]))
+      .mockResolvedValueOnce(lt([{ websiteId: 'w1', landingPath: '/a' }, { websiteId: 'w1', landingPath: '/b' }]));
+    prisma.ga4SignalDaily.groupBy
+      .mockResolvedValueOnce([
+        { websiteId: 'w1', _min: { date: new Date('2026-07-01') } },
+        { websiteId: 'w2', _min: { date: new Date('2026-08-01') } },
+      ])
+      .mockResolvedValueOnce(ga4([{ type: 'zalo' }]))
+      .mockResolvedValueOnce(ga4([{ source: 'organic' }]))
+      .mockResolvedValueOnce(ga4([{ websiteId: 'w1', landingPath: '/b' }]));
+    expect(await service.report(range)).toEqual({
+      total: 9,
+      connectedSites: 2,
+      ga4Sites: 2,
+      since: new Date('2026-07-01'),
+      byType: [
+        { type: 'zalo', count: 7 },
+        { type: 'call', count: 2 },
+      ],
+      bySource: [
+        { source: 'organic', count: 7 },
+        { source: 'ads', count: 2 },
+      ],
+      topPages: [
+        { websiteId: 'w1', landingPath: '/b', count: 7 },
+        { websiteId: 'w1', landingPath: '/a', count: 2 },
+      ],
+    });
+  });
+
+  it('ga4Sites không tính website đã chuyển hẳn sang lt.js trước khoảng đang xem', async () => {
+    const { service, prisma } = setup();
+    prisma.signalEvent.groupBy.mockResolvedValueOnce([
+      { websiteId: 'w1', _min: { occurredAt: new Date('2026-11-20T03:00:00Z') } },
+    ]);
+    prisma.ga4SignalDaily.groupBy.mockResolvedValueOnce([
+      { websiteId: 'w1', _min: { date: new Date('2026-07-01') } },
+    ]);
+    expect(await service.report(range)).toMatchObject({ connectedSites: 1, ga4Sites: 0 });
+  });
+
+  it('statusByWebsite: phân biệt website có lt.js và website chỉ có GA4', async () => {
+    const { service, prisma } = setup();
+    const at = new Date('2026-12-19T03:00:00Z');
+    prisma.signalEvent.groupBy.mockResolvedValueOnce([
+      { websiteId: 'w1', _max: { occurredAt: at }, _count: { _all: 4 } },
+    ]);
+    prisma.ga4SignalDaily.groupBy.mockResolvedValueOnce([
+      { websiteId: 'w2', _max: { date: new Date('2026-12-20') } },
+    ]);
+    expect(await service.statusByWebsite()).toEqual([
+      { websiteId: 'w1', lastEventAt: at, eventCount: 4, ga4LastDate: null },
+      { websiteId: 'w2', lastEventAt: null, eventCount: 0, ga4LastDate: '2026-12-20' },
+    ]);
   });
 });
 

@@ -1,7 +1,7 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { normalizeDomain } from '../common/domain.js';
-import { addDays, fromVnDateTime } from '../common/vn-time.js';
+import { addDays, fromVnDateTime, vnDate } from '../common/vn-time.js';
 import type { SignalSource, SignalType } from '../generated/prisma/enums.js';
 import { classifySource } from './classify-source.js';
 import { RateLimiter } from './rate-limiter.js';
@@ -21,8 +21,10 @@ export interface SignalRange {
 
 export interface SignalReport {
   total: number;
-  /** Số website (trong phạm vi đang xem) đã từng gửi tín hiệu về. 0 = chưa gắn mã ở đâu cả. */
+  /** Số website (trong phạm vi đang xem) đã từng có tín hiệu, từ lt.js hoặc GA4. 0 = chưa đo được ở đâu cả. */
   connectedSites: number;
+  /** Trong đó, số website có số liệu lấy từ GA4 trong khoảng đang xem (GA4 không đếm được lượt bấm gọi). */
+  ga4Sites: number;
   /** Tín hiệu đầu tiên nhận được - trước mốc này không có số liệu, không phải là "không có khách". */
   since: Date | null;
   byType: { type: SignalType; count: number }[];
@@ -73,61 +75,102 @@ export class SignalsService {
     });
   }
 
+  /**
+   * Hai nguồn: lt.js (từng lượt) và GA4 (số tổng theo ngày). Website đã gắn lt.js thì từ ngày đó chỉ dùng
+   * lt.js, trước đó dùng GA4 - nếu không, một lượt bấm Zalo sẽ bị đếm hai lần.
+   */
   async report(query: SignalRange): Promise<SignalReport> {
+    const { ltFirst, ga4First, ga4Cutover } = await this.coverage(query.websiteId);
     const where = rangeWhere(query);
-    const [first, byType, bySource, pages] = await Promise.all([
-      this.firstSignalBySite(query.websiteId),
+    const ga4Where = { ...ga4RangeWhere(query), ...ga4Cutover };
+    const [byType, bySource, pages, ga4ByType, ga4BySource, ga4Pages] = await Promise.all([
       this.prisma.signalEvent.groupBy({ by: ['type'], where, _count: { _all: true } }),
       this.prisma.signalEvent.groupBy({ by: ['source'], where, _count: { _all: true } }),
-      this.prisma.signalEvent.groupBy({
+      this.prisma.signalEvent.groupBy({ by: ['websiteId', 'landingPath'], where, _count: { _all: true } }),
+      this.prisma.ga4SignalDaily.groupBy({ by: ['type'], where: ga4Where, _sum: { count: true } }),
+      this.prisma.ga4SignalDaily.groupBy({ by: ['source'], where: ga4Where, _sum: { count: true } }),
+      this.prisma.ga4SignalDaily.groupBy({
         by: ['websiteId', 'landingPath'],
-        where,
-        _count: { _all: true },
-        orderBy: [{ _count: { landingPath: 'desc' } }, { landingPath: 'asc' }],
-        take: TOP_PAGES,
+        where: { ...ga4Where, landingPath: { not: '' } },
+        _sum: { count: true },
       }),
     ]);
-    const firstDates = [...first.values()].map((d) => d.getTime());
+
+    const types = tally([...byType, ...ga4ByType], (r) => r.type);
+    const sources = tally([...bySource, ...ga4BySource], (r) => r.source);
+    const topPages = tally([...pages, ...ga4Pages], (r) => JSON.stringify([r.websiteId, r.landingPath]));
+    const firstDates = [...ltFirst.values(), ...ga4First.values()].map((d) => d.getTime());
     return {
-      total: byType.reduce((sum, r) => sum + r._count._all, 0),
-      connectedSites: first.size,
+      total: [...types.values()].reduce((sum, count) => sum + count, 0),
+      connectedSites: new Set([...ltFirst.keys(), ...ga4First.keys()]).size,
+      ga4Sites: [...ga4First.keys()].filter((id) => {
+        const lt = ltFirst.get(id);
+        return !lt || vnDate(lt) > query.start;
+      }).length,
       since: firstDates.length ? new Date(Math.min(...firstDates)) : null,
-      byType: byType.map((r) => ({ type: r.type, count: r._count._all })).sort(byCountDesc),
-      bySource: bySource.map((r) => ({ source: r.source, count: r._count._all })).sort(byCountDesc),
-      topPages: pages.map((r) => ({
-        websiteId: r.websiteId,
-        landingPath: r.landingPath,
-        count: r._count._all,
-      })),
+      byType: [...types].map(([type, count]) => ({ type, count })).sort(byCountDesc),
+      bySource: [...sources].map(([source, count]) => ({ source, count })).sort(byCountDesc),
+      topPages: [...topPages]
+        .map(([key, count]) => {
+          const [websiteId, landingPath] = JSON.parse(key) as [string, string];
+          return { websiteId, landingPath, count };
+        })
+        .sort((a, b) => byCountDesc(a, b) || a.landingPath.localeCompare(b.landingPath))
+        .slice(0, TOP_PAGES),
     };
   }
 
-  /** Số tín hiệu theo website; website chưa từng gửi tín hiệu thì KHÔNG có trong Map (khác với 0). */
+  /** Số tín hiệu theo website; website chưa từng có tín hiệu thì KHÔNG có trong Map (khác với 0). */
   async countBySite(range: Omit<SignalRange, 'websiteId'>): Promise<Map<string, number>> {
-    const [first, counts] = await Promise.all([
-      this.firstSignalBySite(),
+    const { ltFirst, ga4First, ga4Cutover } = await this.coverage();
+    const [counts, ga4Counts] = await Promise.all([
       this.prisma.signalEvent.groupBy({
         by: ['websiteId'],
         where: rangeWhere(range),
         _count: { _all: true },
       }),
+      this.prisma.ga4SignalDaily.groupBy({
+        by: ['websiteId'],
+        where: { ...ga4RangeWhere(range), ...ga4Cutover },
+        _sum: { count: true },
+      }),
     ]);
-    const bySite = new Map(counts.map((c) => [c.websiteId, c._count._all]));
-    return new Map([...first.keys()].map((id) => [id, bySite.get(id) ?? 0]));
+    const bySite = tally([...counts, ...ga4Counts], (r) => r.websiteId);
+    return new Map([...ltFirst.keys(), ...ga4First.keys()].map((id) => [id, bySite.get(id) ?? 0]));
   }
 
-  /** Website nào đã gắn mã đo + tín hiệu gần nhất: hiện ở trang Quản trị → Website. */
+  /** Website nào đã gắn mã đo / có số GA4 + tín hiệu gần nhất: hiện ở trang Quản trị → Website. */
   async statusByWebsite() {
-    const rows = await this.prisma.signalEvent.groupBy({
-      by: ['websiteId'],
-      _max: { occurredAt: true },
-      _count: { _all: true },
-    });
-    return rows.map((r) => ({
-      websiteId: r.websiteId,
-      lastEventAt: r._max.occurredAt,
-      eventCount: r._count._all,
+    const [events, ga4] = await Promise.all([
+      this.prisma.signalEvent.groupBy({
+        by: ['websiteId'],
+        _max: { occurredAt: true },
+        _count: { _all: true },
+      }),
+      this.prisma.ga4SignalDaily.groupBy({ by: ['websiteId'], _max: { date: true } }),
+    ]);
+    const eventsBySite = new Map(events.map((r) => [r.websiteId, r]));
+    const ga4BySite = new Map(ga4.map((r) => [r.websiteId, r._max.date]));
+    return [...new Set([...eventsBySite.keys(), ...ga4BySite.keys()])].map((websiteId) => ({
+      websiteId,
+      lastEventAt: eventsBySite.get(websiteId)?._max.occurredAt ?? null,
+      eventCount: eventsBySite.get(websiteId)?._count._all ?? 0,
+      ga4LastDate: ga4BySite.get(websiteId)?.toISOString().slice(0, 10) ?? null,
     }));
+  }
+
+  /** Mỗi website có số liệu từ khi nào ở từng nguồn, và điều kiện bỏ phần GA4 đã được lt.js thay thế. */
+  private async coverage(websiteId?: string) {
+    const ltFirst = await this.firstSignalBySite(websiteId);
+    const ga4Cutover = {
+      NOT: [...ltFirst].map(([id, first]) => ({ websiteId: id, date: { gte: new Date(vnDate(first)) } })),
+    };
+    const ga4Rows = await this.prisma.ga4SignalDaily.groupBy({
+      by: ['websiteId'],
+      where: { websiteId, ...ga4Cutover },
+      _min: { date: true },
+    });
+    return { ltFirst, ga4Cutover, ga4First: new Map(ga4Rows.map((r) => [r.websiteId, r._min.date!])) };
   }
 
   private async firstSignalBySite(websiteId?: string): Promise<Map<string, Date>> {
@@ -146,6 +189,24 @@ function rangeWhere({ start, end, websiteId }: SignalRange) {
     websiteId,
     occurredAt: { gte: fromVnDateTime(start, '00:00'), lt: addDays(fromVnDateTime(end, '00:00'), 1) },
   };
+}
+
+/** GA4 đã chia sẵn theo ngày (cột kiểu DATE), so sánh thẳng với ngày đang chọn. */
+function ga4RangeWhere({ start, end, websiteId }: SignalRange) {
+  return { websiteId, date: { gte: new Date(start), lte: new Date(end) } };
+}
+
+/** Cộng số tín hiệu theo khoá, gộp dòng của lt.js (_count) với dòng của GA4 (_sum). */
+function tally<R extends { _count?: { _all: number }; _sum?: { count: number | null } }, K>(
+  rows: R[],
+  keyOf: (row: R) => K,
+): Map<K, number> {
+  const totals = new Map<K, number>();
+  for (const row of rows) {
+    const count = row._count?._all ?? row._sum?.count ?? 0;
+    totals.set(keyOf(row), (totals.get(keyOf(row)) ?? 0) + count);
+  }
+  return totals;
 }
 
 function originMatches(origin: string | undefined, siteDomain: string): boolean {
