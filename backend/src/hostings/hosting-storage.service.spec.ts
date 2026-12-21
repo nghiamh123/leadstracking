@@ -26,9 +26,22 @@ const quota = { megabytes_used: '512.50', megabyte_limit: '2048.00', inodes_used
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
+function loginOk() {
+  const headers = new Headers();
+  headers.append('Set-Cookie', 'roundcube_sessid=expired; path=/');
+  headers.append('Set-Cookie', 'cpsession=abc%3aXYZ; HttpOnly; path=/; secure');
+  return new Response(JSON.stringify({ status: 1, security_token: '/cpsess123' }), { headers });
+}
+
 /** Giả lập máy chủ cPanel; `override` thay câu trả lời của một API. */
-function mockCpanel(override: { quota?: () => Response; disk?: () => Response } = {}) {
-  const fetchMock = vi.fn(async (input: string, _init: RequestInit) => {
+function mockCpanel(override: { login?: () => Response; quota?: () => Response; disk?: () => Response } = {}) {
+  const fetchMock = vi.fn(async (input: string, init: RequestInit) => {
+    if (input === 'https://host.vn:2083/login/?login_only=1') return override.login?.() ?? loginOk();
+    // Như máy chủ thật: thiếu phiên thì trả trang đăng nhập với mã 200.
+    if (!input.startsWith('https://host.vn:2083/cpsess123/') || new Headers(init.headers).get('Cookie') !== 'cpsession=abc%3aXYZ') {
+      return new Response('<!DOCTYPE html>');
+    }
+    if (input.endsWith('/logout/')) return new Response(null, { status: 302 });
     if (input.includes('get_quota_info')) return override.quota?.() ?? json({ status: 1, data: quota });
     if (input.includes('domains_data')) return json({ status: 1, data: domains });
     return override.disk?.() ?? json({ cpanelresult: { data: [disk], event: { result: 1 } } });
@@ -100,9 +113,10 @@ describe('HostingStorageService', () => {
     ]);
     await service.syncAll();
 
-    expect(fetchMock.mock.calls.filter(([url]) => url.includes('get_quota_info'))).toHaveLength(1);
-    const headers = fetchMock.mock.calls[0][1].headers as Record<string, string>;
-    expect(headers.Authorization).toBe(`Basic ${Buffer.from('abc:p@ss').toString('base64')}`);
+    const logins = fetchMock.mock.calls.filter(([url]) => url.includes('/login/'));
+    expect(logins).toHaveLength(1);
+    expect(String(logins[0][1].body)).toBe('user=abc&pass=p%40ss');
+    expect(fetchMock.mock.calls.at(-1)![0]).toBe('https://host.vn:2083/cpsess123/logout/');
     expect(saved().h1).toMatchObject({ usedMb: 512.5, limitMb: 2048, inodesUsed: 1000, inodesLimit: null, siteMb: 300 });
     expect(saved().h2).toMatchObject({ usedMb: 512.5, siteMb: 50, error: null });
   });
@@ -115,11 +129,31 @@ describe('HostingStorageService', () => {
   });
 
   it('sai mật khẩu: chỉ ghi lỗi, không ghi đè số đã đo, không thử thêm lần nào', async () => {
-    const fetchMock = mockCpanel({ quota: () => json({}, 401) });
+    const fetchMock = mockCpanel({ login: () => json({ status: 0, message: 'invalid_login' }, 401) });
     const { service, saved } = setup([hosting('h1', 'a.vn')]);
     await service.syncAll();
-    expect(saved().h1).toEqual({ error: 'Hosting từ chối đăng nhập: kiểm tra lại tài khoản và mật khẩu' });
+    expect(saved().h1).toEqual({ error: 'Hosting báo sai tài khoản hoặc mật khẩu' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('bị từ chối vì lý do khác thì không đổ cho mật khẩu, kèm mã lý do nếu có', async () => {
+    mockCpanel({ login: () => json({ status: 0, message: 'token_denied' }, 401) });
+    const a = setup([hosting('h1', 'a.vn')]);
+    await a.service.syncAll();
+    expect(a.saved().h1).toEqual({ error: 'Hosting không cho đăng nhập tự động (token_denied)' });
+
+    mockCpanel({ login: () => new Response('<html>chặn</html>', { status: 403 }) });
+    const b = setup([hosting('h1', 'a.vn')]);
+    await b.service.syncAll();
+    expect(b.saved().h1).toEqual({ error: 'Hosting không cho đăng nhập tự động (403)' });
+  });
+
+  it('đo lỗi thì vẫn đăng xuất', async () => {
+    const fetchMock = mockCpanel({ quota: () => json({}, 500) });
+    const { service, saved } = setup([hosting('h1', 'a.vn')]);
+    await service.syncAll();
+    expect(saved().h1).toEqual({ error: 'Máy chủ hosting trả về lỗi 500' });
+    expect(fetchMock.mock.calls.at(-1)![0]).toContain('/logout/');
   });
 
   it('máy chủ tắt quota (0/0) thì báo không có số liệu, không ghi 0 MB', async () => {

@@ -5,7 +5,15 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { normalizeDomain } from '../common/domain.js';
 import { decryptSecret, parseSecretKey } from '../common/secret-box.js';
 import { vnDate } from '../common/vn-time.js';
-import { CpanelError, cpanelOrigin, fetchQuota, fetchSiteSizes } from './cpanel-client.js';
+import {
+  closeSession,
+  CpanelError,
+  cpanelOrigin,
+  fetchQuota,
+  fetchSiteSizes,
+  openSession,
+  type CpanelLogin,
+} from './cpanel-client.js';
 
 interface Hosting {
   id: string;
@@ -81,12 +89,7 @@ export class HostingStorageService {
     const checkedAt = new Date();
     try {
       const login = { origin, username, password: this.decrypt(encrypted) };
-      const quota = await fetchQuota(login);
-      const sizes = await fetchSiteSizes(login).catch((err: Error) => {
-        // Phần phụ: thiếu nó thì vẫn có dung lượng cả tài khoản.
-        this.logger.warn(`Không tách được dung lượng từng web ở ${origin}: ${err.message}`);
-        return new Map<string, number>();
-      });
+      const { quota, sizes } = await this.measure(login);
       await this.save(hostings, checkedAt, (h) => ({
         ...quota,
         siteMb: sizes.get(normalizeDomain(h.website.domain)) ?? null,
@@ -98,6 +101,21 @@ export class HostingStorageService {
       this.logger.error(`Đo dung lượng ${origin} thất bại: ${(err as Error).message}`);
       // Chỉ ghi lỗi, giữ nguyên số đã đo được trước đó trong ngày.
       await this.save(hostings, checkedAt, () => ({ error: message }));
+    }
+  }
+
+  private async measure(login: CpanelLogin) {
+    const session = await openSession(login);
+    try {
+      const quota = await fetchQuota(session);
+      const sizes = await fetchSiteSizes(session).catch((err: Error) => {
+        // Phần phụ: thiếu nó thì vẫn có dung lượng cả tài khoản.
+        this.logger.warn(`Không tách được dung lượng từng web ở ${login.origin}: ${err.message}`);
+        return new Map<string, number>();
+      });
+      return { quota, sizes };
+    } finally {
+      await closeSession(session);
     }
   }
 
