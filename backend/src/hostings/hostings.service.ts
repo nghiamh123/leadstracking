@@ -7,6 +7,8 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { decryptSecret, encryptSecret, parseSecretKey } from '../common/secret-box.js';
+import { addDays } from '../common/vn-time.js';
+import { STORAGE_WINDOW_DAYS, summarizeStorage, type StorageDay } from './storage-summary.js';
 import type { JwtPayload } from '../common/types/jwt-payload.js';
 import type { CreateHostingDto } from './dto/create-hosting.dto.js';
 import type { UpdateHostingDto } from './dto/update-hosting.dto.js';
@@ -22,6 +24,7 @@ type HostingRow = {
   createdAt: Date;
   updatedAt: Date;
   website?: { id: string; name: string; domain: string };
+  storageDays?: StorageDay[];
 };
 
 @Injectable()
@@ -41,7 +44,13 @@ export class HostingsService {
 
   async findAll() {
     const rows = await this.prisma.hostingAccount.findMany({
-      include: { website: { select: { id: true, name: true, domain: true } } },
+      include: {
+        website: { select: { id: true, name: true, domain: true } },
+        storageDays: {
+          where: { date: { gte: addDays(new Date(), -STORAGE_WINDOW_DAYS) } },
+          orderBy: { date: 'asc' },
+        },
+      },
       orderBy: [{ website: { name: 'asc' } }, { createdAt: 'asc' }],
     });
     return rows.map(toPublic);
@@ -64,7 +73,7 @@ export class HostingsService {
   }
 
   async update(id: string, dto: UpdateHostingDto) {
-    await this.assertExists(id);
+    const current = await this.assertExists(id);
     if (dto.websiteId) await this.assertWebsite(dto.websiteId);
 
     // password: undefined = giữ nguyên, "" = xoá, còn lại = thay mới.
@@ -80,6 +89,8 @@ export class HostingsService {
         username: dto.username !== undefined ? dto.username.trim() || null : undefined,
         passwordEncrypted,
         note: dto.note !== undefined ? dto.note.trim() || null : undefined,
+        // Đổi sang hosting hoặc website khác thì số cũ không còn so sánh được.
+        storageDays: pointsElsewhere(current, dto) ? { deleteMany: {} } : undefined,
       },
       include: { website: { select: { id: true, name: true, domain: true } } },
     });
@@ -125,6 +136,14 @@ export class HostingsService {
   }
 }
 
-function toPublic({ passwordEncrypted, ...rest }: HostingRow) {
-  return { ...rest, hasPassword: !!passwordEncrypted };
+function toPublic({ passwordEncrypted, storageDays = [], ...rest }: HostingRow) {
+  return { ...rest, hasPassword: !!passwordEncrypted, storage: summarizeStorage(rest.loginUrl, storageDays) };
+}
+
+function pointsElsewhere(current: HostingRow, dto: UpdateHostingDto): boolean {
+  return (
+    (dto.websiteId !== undefined && dto.websiteId !== current.websiteId) ||
+    (dto.loginUrl !== undefined && dto.loginUrl.trim() !== current.loginUrl) ||
+    (dto.username !== undefined && (dto.username.trim() || null) !== current.username)
+  );
 }

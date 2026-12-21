@@ -20,6 +20,25 @@ export interface HostingAccount {
   /** Mật khẩu không bao giờ trả trong danh sách - xem qua hostingsApi.revealPassword. */
   hasPassword: boolean;
   website: { id: string; name: string; domain: string };
+  /** null = link này không phải cPanel nên không đo được dung lượng. */
+  storage: HostingStorage | null;
+}
+
+export interface HostingStorage {
+  /** Lần đo được gần nhất trong 30 ngày; null = chưa đo được lần nào. */
+  current: {
+    /** Cả tài khoản hosting, gồm mọi website dùng chung. */
+    usedMb: number;
+    /** null = không giới hạn. */
+    limitMb: number | null;
+    /** Riêng thư mục của website này; null = không tách được. */
+    siteMb: number | null;
+    inodesUsed: number | null;
+    inodesLimit: number | null;
+    measuredAt: string;
+  } | null;
+  change: { mb: number; since: string } | null;
+  error: string | null;
 }
 
 export interface Keyword {
