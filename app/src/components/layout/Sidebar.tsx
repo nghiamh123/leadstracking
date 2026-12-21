@@ -11,6 +11,7 @@ import {
   Sparkle,
   HardDrives,
   Bug,
+  SignIn,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import type { Role } from "../../lib/types";
@@ -26,6 +27,7 @@ const iconByPath: Record<string, ReactNode> = {
   "/admin/websites": <Globe size={18} />,
   "/admin/hostings": <HardDrives size={18} />,
   "/admin/users": <UsersThree size={18} />,
+  "/admin/login-logs": <SignIn size={18} />,
   "/admin/sync-logs": <ClockCounterClockwise size={18} />,
 };
 
