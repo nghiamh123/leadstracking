@@ -1,6 +1,6 @@
 import { normalizeDomain } from '../common/domain.js';
 
-const TIMEOUT_MS = 15_000;
+const TIMEOUT_MS = 10_000;
 const BYTES_PER_MB = 1024 * 1024;
 
 /** Lỗi có thông báo viết sẵn cho người dùng, không kèm nội dung trả về hay thông tin đăng nhập. */
@@ -11,6 +11,15 @@ export interface CpanelLogin {
   origin: string;
   username: string;
   password: string;
+}
+
+/** Phiên đăng nhập, dùng được cho nhiều lần gọi; nhớ closeSession khi xong. */
+export interface CpanelSession {
+  origin: string;
+  username: string;
+  /** VD "/cpsess1234567890" - đứng đầu mọi đường dẫn sau khi đăng nhập. */
+  token: string;
+  cookie: string;
 }
 
 export interface CpanelQuota {
@@ -31,9 +40,40 @@ export function cpanelOrigin(loginUrl: string): string | null {
   }
 }
 
+/**
+ * Đăng nhập như form cPanel. Không dùng HTTP Basic: từ bản 136 cPanel mặc định không nhận Basic ở cổng
+ * 2083, nên mật khẩu đúng vẫn bị từ chối.
+ */
+export async function openSession(login: CpanelLogin): Promise<CpanelSession> {
+  const res = await send(`${login.origin}/login/?login_only=1`, {
+    method: 'POST',
+    body: new URLSearchParams({ user: login.username, pass: login.password }),
+  });
+  // Sai mật khẩu cũng trả JSON kèm mã 401, nên đọc nội dung trước khi xét mã lỗi.
+  const body = asRecord(await res.json().catch(() => null));
+  if (body.status !== 1) {
+    if (body.message === 'invalid_login') throw new CpanelError('Hosting báo sai tài khoản hoặc mật khẩu');
+    const reason = typeof body.message === 'string' && /^\w{1,40}$/.test(body.message) ? body.message : res.status;
+    throw new CpanelError(`Hosting không cho đăng nhập tự động (${reason})`);
+  }
+  const token = /^\/cpsess\d+/.exec(String(body.security_token ?? body.redirect))?.[0];
+  const cookie = res.headers
+    .getSetCookie()
+    .map((c) => c.split(';')[0])
+    .filter((c) => c.startsWith('cpsession='))
+    .at(-1);
+  if (!token || !cookie) throw new CpanelError('Hosting không trả về phiên đăng nhập');
+  return { origin: login.origin, username: login.username, token, cookie };
+}
+
+/** Đăng xuất để không để lại phiên đang mở; lỗi ở đây không ảnh hưởng số liệu đã đo. */
+export async function closeSession(session: CpanelSession): Promise<void> {
+  await send(`${session.origin}${session.token}/logout/`, { headers: { Cookie: session.cookie } }).catch(() => null);
+}
+
 /** Dung lượng cả tài khoản: UAPI Quota::get_quota_info. */
-export async function fetchQuota(login: CpanelLogin): Promise<CpanelQuota> {
-  const data = asRecord(await uapi(login, 'Quota/get_quota_info'));
+export async function fetchQuota(session: CpanelSession): Promise<CpanelQuota> {
+  const data = asRecord(await uapi(session, 'Quota/get_quota_info'));
   const usedMb = toNumber(data.megabytes_used);
   const limitMb = toNumber(data.megabyte_limit);
   // Máy chủ tắt quota thì cPanel trả 0/0 - đó là "không biết", không phải "hosting trống".
@@ -53,10 +93,10 @@ export async function fetchQuota(login: CpanelLogin): Promise<CpanelQuota> {
  * có trong Map. DiskUsage thuộc API 2 (cPanel ghi là cũ, nhưng chưa có hàm UAPI thay thế) và chỉ trả
  * kích thước các thư mục nằm ngay dưới thư mục gốc của tài khoản.
  */
-export async function fetchSiteSizes(login: CpanelLogin): Promise<Map<string, number>> {
+export async function fetchSiteSizes(session: CpanelSession): Promise<Map<string, number>> {
   const [domains, disk] = await Promise.all([
-    uapi(login, 'DomainInfo/domains_data?format=hash'),
-    api2(login, 'DiskUsage', 'fetchdiskusage'),
+    uapi(session, 'DomainInfo/domains_data?format=hash'),
+    api2(session, 'DiskUsage', 'fetchdiskusage'),
   ]);
   return siteSizes(domains, disk);
 }
@@ -94,47 +134,48 @@ export function siteSizes(domainsData: unknown, diskRoot: unknown): Map<string, 
   return sizes;
 }
 
-async function uapi(login: CpanelLogin, path: string): Promise<unknown> {
-  const body = asRecord(await request(login, `/execute/${path}`));
+async function uapi(session: CpanelSession, path: string): Promise<unknown> {
+  const body = asRecord(await request(session, `/execute/${path}`));
   // Gọi qua HTTP thì kết quả nằm ngay ở gốc; tài liệu lại mô tả có lớp "result" bao ngoài.
   const result = body.result === undefined ? body : asRecord(body.result);
   if (result.status !== 1) throw new CpanelError('Hosting từ chối yêu cầu xem dung lượng');
   return result.data;
 }
 
-async function api2(login: CpanelLogin, module: string, func: string): Promise<unknown> {
+async function api2(session: CpanelSession, module: string, func: string): Promise<unknown> {
   const query = new URLSearchParams({
-    cpanel_jsonapi_user: login.username,
+    cpanel_jsonapi_user: session.username,
     cpanel_jsonapi_apiversion: '2',
     cpanel_jsonapi_module: module,
     cpanel_jsonapi_func: func,
   });
-  const body = asRecord(await request(login, `/json-api/cpanel?${query}`));
+  const body = asRecord(await request(session, `/json-api/cpanel?${query}`));
   const data = asRecord(body.cpanelresult).data;
   return Array.isArray(data) ? data[0] : data;
 }
 
-async function request(login: CpanelLogin, path: string): Promise<unknown> {
-  const credentials = Buffer.from(`${login.username}:${login.password}`).toString('base64');
-  let res: Response;
+async function request(session: CpanelSession, path: string): Promise<unknown> {
+  const res = await send(session.origin + session.token + path, {
+    headers: { Cookie: session.cookie, Accept: 'application/json' },
+  });
+  if (!res.ok) throw new CpanelError(`Máy chủ hosting trả về lỗi ${res.status}`);
   try {
-    res = await fetch(login.origin + path, {
-      headers: { Authorization: `Basic ${credentials}`, Accept: 'application/json' },
+    return await res.json();
+  } catch {
+    throw new CpanelError('Không đọc được dữ liệu hosting trả về');
+  }
+}
+
+async function send(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, {
+      ...init,
       // Không đi theo chuyển hướng, để mật khẩu chỉ tới đúng máy chủ đã khai báo.
       redirect: 'manual',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
     throw new CpanelError('Không kết nối được tới máy chủ hosting');
-  }
-  if (res.status === 401 || res.status === 403) {
-    throw new CpanelError('Hosting từ chối đăng nhập: kiểm tra lại tài khoản và mật khẩu');
-  }
-  if (!res.ok) throw new CpanelError(`Máy chủ hosting trả về lỗi ${res.status}`);
-  try {
-    return await res.json();
-  } catch {
-    throw new CpanelError('Không đọc được dữ liệu hosting trả về');
   }
 }
 
