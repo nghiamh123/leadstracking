@@ -81,7 +81,7 @@ export interface SyncLogEntry {
   id: string;
   runAt: string;
   websiteId: string;
-  scope: "traffic" | "keywords";
+  scope: "traffic" | "keywords" | "signals";
   status: "success" | "failed" | "running";
   rows: number;
   message?: string | null;

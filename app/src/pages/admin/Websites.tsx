@@ -4,8 +4,8 @@ import { Badge } from "../../components/ui/Badge";
 import { Modal } from "../../components/ui/Modal";
 import { Pagination, DEFAULT_PAGE_SIZE_OPTIONS } from "../../components/ui/Pagination";
 import { useWebsites } from "../../lib/hooks";
-import { websitesApi, loginEventsApi, ApiError } from "../../lib/api";
-import type { LoginTrackingStatus } from "../../lib/api";
+import { websitesApi, loginEventsApi, signalsApi, ApiError } from "../../lib/api";
+import type { LoginTrackingStatus, SignalStatus } from "../../lib/api";
 import type { Website } from "../../lib/types";
 
 const statusTone: Record<Website["status"], "green" | "red" | "yellow"> = {
@@ -45,10 +45,15 @@ export function AdminWebsites() {
   const { websites, loading, reload } = useWebsites();
   // Website nào đã báo lượt đăng nhập admin về LeadsTracking (= đã cài tracking) và lần gần nhất.
   const [loginStatus, setLoginStatus] = useState<Record<string, LoginTrackingStatus>>({});
+  const [signalStatus, setSignalStatus] = useState<Record<string, SignalStatus>>({});
   useEffect(() => {
     loginEventsApi
       .statusByWebsite()
       .then((rows) => setLoginStatus(Object.fromEntries(rows.map((r) => [r.websiteId, r]))))
+      .catch(() => undefined);
+    signalsApi
+      .statusByWebsite()
+      .then((rows) => setSignalStatus(Object.fromEntries(rows.map((r) => [r.websiteId, r]))))
       .catch(() => undefined);
   }, []);
   const [showAdd, setShowAdd] = useState(false);
@@ -255,19 +260,20 @@ export function AdminWebsites() {
           <table className="w-full min-w-[760px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted">
-                <th className="px-6 py-3 font-medium">Tên website</th>
-                <th className="px-6 py-3 font-medium">Domain</th>
-                <th className="px-6 py-3 font-medium">Trạng thái</th>
-                <th className="px-6 py-3 font-medium">Theo dõi đăng nhập</th>
-                <th className="px-6 py-3 font-medium" />
+                <th className="px-4 py-3 font-medium">Tên website</th>
+                <th className="px-4 py-3 font-medium">Domain</th>
+                <th className="px-4 py-3 font-medium">Trạng thái</th>
+                <th className="px-4 py-3 font-medium">Theo dõi đăng nhập</th>
+                <th className="px-4 py-3 font-medium">Đo tín hiệu</th>
+                <th className="px-4 py-3 font-medium" />
               </tr>
             </thead>
             <tbody>
               {!loading &&
                 pagedWebsites.map((w) => (
                   <tr key={w.id} className="border-b border-border last:border-0">
-                    <td className="px-6 py-3 font-medium text-ink-soft">{w.name}</td>
-                    <td className="px-6 py-3 text-muted">
+                    <td className="px-4 py-3 font-medium text-ink-soft">{w.name}</td>
+                    <td className="px-4 py-3 text-muted">
                       <a
                         href={/^https?:\/\//i.test(w.domain) ? w.domain : `https://${w.domain}`}
                         target="_blank"
@@ -277,10 +283,10 @@ export function AdminWebsites() {
                         {w.domain}
                       </a>
                     </td>
-                    <td className="px-6 py-3">
+                    <td className="px-4 py-3">
                       <Badge tone={statusTone[w.status]}>{statusLabel[w.status]}</Badge>
                     </td>
-                    <td className="px-6 py-3">
+                    <td className="px-4 py-3">
                       {loginStatus[w.id]?.lastEventAt ? (
                         <div className="flex flex-col gap-1">
                           <Badge tone="green">Đã kết nối</Badge>
@@ -295,7 +301,18 @@ export function AdminWebsites() {
                         <Badge tone="neutral">Chưa kết nối</Badge>
                       )}
                     </td>
-                    <td className="px-6 py-3 text-right">
+                    <td className="px-4 py-3">
+                      {signalStatus[w.id]?.ga4LastDate ? (
+                        <span
+                          title={`Lượt bấm gần nhất GA4 ghi nhận: ${signalStatus[w.id].ga4LastDate!.split("-").reverse().join("/")}`}
+                        >
+                          <Badge tone="blue">Có số GA4</Badge>
+                        </span>
+                      ) : (
+                        <span className="text-muted">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-3">
                         {w.status === "error" && (
                           <button
@@ -326,7 +343,7 @@ export function AdminWebsites() {
                 ))}
               {loading && (
                 <tr>
-                  <td colSpan={5} className="px-6 py-10 text-center text-muted">
+                  <td colSpan={6} className="px-4 py-10 text-center text-muted">
                     Đang tải...
                   </td>
                 </tr>

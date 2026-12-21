@@ -228,6 +228,8 @@ export interface WebsiteFunnelRow {
   websiteId: string;
   websiteName: string;
   clicks: number;
+  /** null = website chưa đo được tín hiệu. */
+  signalCount: number | null;
   leadCount: number;
   orderCount: number;
   leadRate: number;
@@ -244,6 +246,19 @@ export interface WebsiteTrendResponse {
   data: WebsiteTrendPoint[];
 }
 
+export type SignalType = "call" | "zalo" | "messenger" | "form";
+export type SignalSource = "organic" | "ads" | "social" | "referral" | "direct";
+
+/** Tín hiệu liên hệ trên website, lấy từ GA4. */
+export interface SignalReport {
+  total: number;
+  connectedSites: number;
+  since: string | null;
+  byType: { type: SignalType; count: number }[];
+  bySource: { source: SignalSource; count: number }[];
+  topPages: { websiteId: string; landingPath: string; count: number }[];
+}
+
 export interface DashboardOverview {
   summary: DashboardSummary;
   previous: DashboardSummary;
@@ -252,6 +267,7 @@ export interface DashboardOverview {
   /** Chỉ có khi xem tất cả website. */
   trendByWebsite: WebsiteTrendResponse | null;
   byWebsite: WebsiteFunnelRow[];
+  signals: SignalReport;
 }
 
 export const dashboardApi = {
@@ -494,6 +510,17 @@ export const loginEventsApi = {
       `/login-events${qs({ ...params, page: String(params.page), pageSize: String(params.pageSize) })}`,
     ),
   summary: () => apiFetch<LoginEventsSummary>("/login-events/summary"),
+};
+
+// ---- Tín hiệu từ website (GA4) ----
+export interface SignalStatus {
+  websiteId: string;
+  /** Ngày gần nhất có tín hiệu. */
+  ga4LastDate: string | null;
+}
+
+export const signalsApi = {
+  statusByWebsite: () => apiFetch<SignalStatus[]>("/signals/status-by-website"),
 };
 
 // ---- Chăm sóc khách (lần liên hệ + lịch nhắc) ----
