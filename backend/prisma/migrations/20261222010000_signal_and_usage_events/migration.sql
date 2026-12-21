@@ -1,8 +1,4 @@
--- CreateEnum
-CREATE TYPE "SignalType" AS ENUM ('call', 'zalo', 'messenger', 'form');
-
--- CreateEnum
-CREATE TYPE "SignalSource" AS ENUM ('organic', 'ads', 'social', 'referral', 'direct');
+-- SignalType và SignalSource đã được tạo ở 20261221080000_ga4_signals.
 
 -- CreateTable
 CREATE TABLE "signal_events" (

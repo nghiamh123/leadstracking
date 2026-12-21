@@ -1,3 +1,9 @@
+-- CreateEnum
+CREATE TYPE "SignalType" AS ENUM ('call', 'zalo', 'messenger', 'form');
+
+-- CreateEnum
+CREATE TYPE "SignalSource" AS ENUM ('organic', 'ads', 'social', 'referral', 'direct');
+
 -- AlterEnum
 ALTER TYPE "SyncScope" ADD VALUE 'signals';
 
