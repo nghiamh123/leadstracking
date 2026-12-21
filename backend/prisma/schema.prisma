@@ -34,6 +34,8 @@ enum WebsiteStatus {
 enum SyncScope {
   traffic
   keywords
+  /// Tín hiệu liên hệ lấy từ GA4.
+  signals
 }
 
 enum SyncStatus {
@@ -98,6 +100,23 @@ enum TicketCategory {
   performance
   request
   other
+}
+
+/// Cách khách liên hệ từ website (bấm nút gọi, Zalo, Messenger hoặc gửi form).
+enum SignalType {
+  call
+  zalo
+  messenger
+  form
+}
+
+/// Khách tới website từ đâu (quy từ nhóm kênh của GA4, xem ga4-channel.ts).
+enum SignalSource {
+  organic
+  ads
+  social
+  referral
+  direct
 }
 
 /// `tool` = kết quả tool gửi lại cho model (gửi lên API với role "user"),
@@ -166,6 +185,7 @@ model Website {
   hostings     HostingAccount[]
   loginEvents  LoginEvent[]
   tickets      Ticket[]
+  ga4Signals   Ga4SignalDaily[]
 
   @@map("websites")
 }
@@ -515,4 +535,24 @@ model NotificationRun {
   createdAt DateTime @default(now()) @map("created_at")
 
   @@map("notification_runs")
+}
+
+/// Tín hiệu liên hệ theo ngày lấy từ GA4, do Apps Script đẩy lên (scripts/ga4-apps-script).
+/// Là Ý ĐỊNH liên hệ, không phải Lead, và chỉ là số tổng: không có từng lượt hay thông tin khách.
+model Ga4SignalDaily {
+  id          String       @id @default(cuid())
+  websiteId   String       @map("website_id")
+  date        DateTime     @db.Date
+  type        SignalType
+  source      SignalSource
+  /// Trang đầu tiên của phiên; chuỗi rỗng = GA4 không biết trang nào.
+  landingPath String       @map("landing_path")
+  /// Số phiên có loại tín hiệu này.
+  count       Int
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@unique([websiteId, date, type, source, landingPath])
+  @@index([date])
+  @@map("ga4_signal_daily")
 }

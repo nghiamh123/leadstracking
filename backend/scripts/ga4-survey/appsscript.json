@@ -1,0 +1,12 @@
+{
+  "timeZone": "Asia/Ho_Chi_Minh",
+  "dependencies": {
+    "enabledAdvancedServices": [
+      { "userSymbol": "AnalyticsAdmin", "serviceId": "analyticsadmin", "version": "v1beta" },
+      { "userSymbol": "AnalyticsData", "serviceId": "analyticsdata", "version": "v1beta" }
+    ]
+  },
+  "exceptionLogging": "STACKDRIVER",
+  "runtimeVersion": "V8",
+  "oauthScopes": ["https://www.googleapis.com/auth/analytics.readonly"]
+}

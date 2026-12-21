@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DashboardService } from './dashboard.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import type { SignalsService } from '../signals/signals.service.js';
 import type { JwtPayload } from '../common/types/jwt-payload.js';
 
 const sales: JwtPayload = {
@@ -42,8 +43,16 @@ function setup() {
       ]),
     },
   };
+  // w2 chưa đo được nên không có trong Map.
+  const signals = {
+    countBySite: vi.fn().mockResolvedValue(new Map([['w1', 3]])),
+    report: vi.fn().mockResolvedValue({ total: 3 }),
+  };
   return {
-    service: new DashboardService(prisma as unknown as PrismaService),
+    service: new DashboardService(
+      prisma as unknown as PrismaService,
+      signals as unknown as SignalsService,
+    ),
     prisma,
   };
 }
@@ -146,12 +155,15 @@ describe('DashboardService', () => {
       websiteId: 'w1',
       websiteName: 'A',
       clicks: 200,
+      signalCount: 3,
       leadCount: 20,
       orderCount: 5,
       leadRate: 10,
       orderRate: 25,
       totalRate: 2.5,
     });
+    // Chưa đo được = null, không phải 0.
+    expect(b.signalCount).toBeNull();
     expect(b).toMatchObject({ clicks: 0, leadCount: 0, orderCount: 0, leadRate: 0, orderRate: 0, totalRate: 0 });
   });
 
@@ -165,6 +177,7 @@ describe('DashboardService', () => {
     expect(all.trendByWebsite?.data).toHaveLength(3);
     expect(all.previous).toEqual({ clicks: 200, leadCount: 20, orderCount: 5 });
     expect(all.byWebsite).toHaveLength(2);
+    expect(all.signals).toEqual({ total: 3 });
 
     const one = await service.overview(sales, { ...range, websiteId: 'w1', prevStart: '2026-10-29', prevEnd: '2026-10-31' });
     expect(one.trendByWebsite).toBeNull();

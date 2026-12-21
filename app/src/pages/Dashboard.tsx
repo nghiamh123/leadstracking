@@ -5,6 +5,7 @@ import { FunnelChart } from "../components/ui/FunnelChart";
 import { TrendChart } from "../components/ui/TrendChart";
 import { WebsiteTrendChart } from "../components/ui/WebsiteTrendChart";
 import { Select } from "../components/ui/Select";
+import { SignalsPanel } from "../components/ui/SignalsPanel";
 import { useWebsites, useUsers } from "../lib/hooks";
 import { useSession } from "../lib/session";
 import { TodayTasks } from "../components/followups/TodayTasks";
@@ -69,6 +70,16 @@ export function Dashboard() {
   const trendData = overview?.trend ?? [];
   const trendByWebsite = overview?.trendByWebsite ?? emptyWebsiteTrend;
   const websiteRows = overview?.byWebsite ?? [];
+
+  // Chỉ thêm tầng Tín hiệu khi đã có website đo được; tỷ lệ chỉ đúng khi mọi website đang xem
+  // đều đo được và đã đo suốt khoảng thời gian chọn.
+  const signals = overview?.signals;
+  const sitesInView = filters.websiteId ? 1 : websites.length;
+  const hasSignals = !!signals && signals.connectedSites > 0;
+  const signalsComparable =
+    hasSignals &&
+    signals.connectedSites >= sitesInView &&
+    new Date(signals.since!) < new Date(`${start}T23:59:59+07:00`);
 
   function exportCsv() {
     const url = dashboardApi.exportUrl({
@@ -166,11 +177,40 @@ export function Dashboard() {
         <FunnelChart
           stages={[
             { label: "Traffic", value: current.clicks, tone: "ink" },
-            { label: "Lead", value: current.leadCount, tone: "blue" },
+            ...(hasSignals
+              ? [
+                  {
+                    label: "Tín hiệu",
+                    value: signals.total,
+                    tone: "yellow" as const,
+                    hideRate: !signalsComparable,
+                  },
+                ]
+              : []),
+            {
+              label: hasSignals ? "Lead (sales nhập)" : "Lead",
+              value: current.leadCount,
+              tone: "blue",
+              hideRate: hasSignals && !signalsComparable,
+            },
             { label: "Đơn hàng", value: current.orderCount, tone: "green" },
           ]}
         />
+        {hasSignals && !signalsComparable && (
+          <p className="mt-4 text-xs text-muted">
+            Chưa tính tỷ lệ qua tầng Tín hiệu vì còn website chưa đo được, hoặc chưa đủ khoảng thời gian đang xem.
+          </p>
+        )}
       </div>
+
+      {signals && (
+        <SignalsPanel
+          report={signals}
+          websites={websites}
+          sitesInView={sitesInView}
+          isAdmin={currentUser?.role === "admin"}
+        />
+      )}
 
       <div className="fade-up rounded-xl border border-border bg-surface p-6">
         <h2 className="mb-2 font-serif text-lg text-ink">Xu hướng theo ngày</h2>
@@ -202,6 +242,7 @@ export function Dashboard() {
               <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted">
                 <th className="px-6 py-3 font-medium">Website</th>
                 <th className="px-6 py-3 font-medium">Traffic</th>
+                <th className="px-6 py-3 font-medium">Tín hiệu</th>
                 <th className="px-6 py-3 font-medium">Lead</th>
                 <th className="px-6 py-3 font-medium">Đơn hàng</th>
                 <th className="px-6 py-3 font-medium">Traffic→Lead</th>
@@ -216,6 +257,12 @@ export function Dashboard() {
                     {r.websiteName}
                   </td>
                   <td className="px-6 py-3 tabular-nums">{formatNumber(r.clicks)}</td>
+                  <td
+                    className="px-6 py-3 tabular-nums"
+                    title={r.signalCount === null ? "Website chưa đo được tín hiệu" : undefined}
+                  >
+                    {r.signalCount === null ? "—" : formatNumber(r.signalCount)}
+                  </td>
                   <td className="px-6 py-3 tabular-nums">{formatNumber(r.leadCount)}</td>
                   <td className="px-6 py-3 tabular-nums">{formatNumber(r.orderCount)}</td>
                   <td className="px-6 py-3 tabular-nums">{formatPercent(r.leadRate)}</td>
@@ -225,7 +272,7 @@ export function Dashboard() {
               ))}
               {loading && (
                 <tr>
-                  <td colSpan={7} className="px-6 py-10 text-center text-muted">
+                  <td colSpan={8} className="px-6 py-10 text-center text-muted">
                     Đang tải...
                   </td>
                 </tr>
