@@ -69,6 +69,7 @@ function surveyAll() {
   });
 
   logSummary(results);
+  logHosts(results);
   if (skipped.length) {
     Logger.log(
       `CHƯA CHẠY XONG (sắp hết giờ của Apps Script). Điền vào onlyProperties rồi chạy lại: ` +
@@ -165,7 +166,43 @@ function surveyProperty(property) {
     );
   }
   result.dataSince = attempt(result, 'tháng đầu có dữ liệu', () => firstMonth(property.id));
+  result.hosts = attempt(result, 'tách theo tên miền', () => byHost(property.id, dateRanges));
   return result;
+}
+
+/**
+ * Số liệu theo tên miền của trang được xem. Nhiều website gắn chung một mã GA4 thì property chứa số của
+ * tất cả, nên cộng các property lại sẽ đếm trùng.
+ */
+function byHost(propertyId, dateRanges) {
+  const signalReport = (dimensionFilter) => ({
+    dateRanges,
+    dimensions: [{ name: 'hostName' }, { name: 'eventName' }],
+    metrics: [{ name: 'sessions' }],
+    dimensionFilter,
+  });
+  const [visits, ...signals] = runBatch(propertyId, [
+    { dateRanges, dimensions: [{ name: 'hostName' }], metrics: [{ name: 'sessions' }] },
+    signalReport(linkFilter(LINK_PATTERNS.zalo)),
+    signalReport(linkFilter(LINK_PATTERNS.messenger)),
+    signalReport(linkFilter(LINK_PATTERNS.call)),
+    signalReport({ filter: { fieldName: 'eventName', stringFilter: { value: 'form_submit' } } }),
+  ]);
+
+  // Như signalSessions: một lượt bấm có thể sinh nhiều sự kiện, lấy sự kiện nhiều nhất chứ không cộng.
+  const mostByHost = signals.map((report) => {
+    const most = {};
+    rowsOf(report).forEach((r) => {
+      most[r.dims[0]] = Math.max(most[r.dims[0]] || 0, r.values[0]);
+    });
+    return most;
+  });
+  return rowsOf(visits)
+    .map((r) => {
+      const [zalo, messenger, call, form] = mostByHost.map((most) => most[r.dims[0]] || 0);
+      return { host: r.dims[0], sessions: r.values[0], zalo, messenger, call, form };
+    })
+    .sort((a, b) => b.sessions - a.sessions);
 }
 
 /** 5 giá trị đứng đầu của một chiều dữ liệu, chỉ tính phiên có bấm liên hệ. */
@@ -335,5 +372,29 @@ function logSummary(results) {
       ].join(' | '),
     ),
   );
+  Logger.log(lines.join('\n'));
+}
+
+/**
+ * Bảng theo tên miền. Một tên miền xuất hiện ở nhiều property nghĩa là website đó gắn nhiều mã GA4:
+ * chỉ lấy một dòng cho mỗi tên miền, đừng cộng lại.
+ */
+function logHosts(results) {
+  const rows = results.flatMap((r) => (r.hosts || []).map((h) => ({ ...h, property: r.name })));
+  // Bỏ tên miền rác (bản dịch, trang thử...): quá ít phiên và không có lượt liên hệ nào.
+  const shown = rows.filter((h) => h.sessions >= 10 || h.zalo || h.messenger || h.call || h.form);
+  shown.sort((a, b) => a.host.localeCompare(b.host) || b.sessions - a.sessions);
+  const lines = [
+    `===== THEO TÊN MIỀN ${CONFIG.days} NGÀY (mỗi tên miền chỉ lấy một dòng, không cộng)`,
+    'Tên miền | Ghi nhận bởi property | Truy cập | Zalo | Messenger | Gọi | Form',
+    ...shown.map((h) =>
+      [h.host, h.property, h.sessions, h.zalo, h.messenger, h.call, h.form].join(' | '),
+    ),
+  ];
+  if (shown.length < rows.length) {
+    lines.push(`(ẩn ${rows.length - shown.length} dòng dưới 10 phiên, không có lượt liên hệ)`);
+  }
+  const failed = results.filter((r) => !r.hosts).map((r) => r.name);
+  if (failed.length) lines.push(`Không tách được (lỗi, không phải 0): ${failed.join(', ')}`);
   Logger.log(lines.join('\n'));
 }

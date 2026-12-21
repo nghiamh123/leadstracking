@@ -33,6 +33,10 @@ Số trong bảng là **số phiên có hành động đó**, không phải số
 | CẦN BÙ | Không thấy lượt liên hệ nào: gắn mã đo, hoặc bật *Đo lường nâng cao* trong GA4 |
 | GA4 KHÔNG CÓ DỮ LIỆU | Mã GA4 trên website có thể đã hỏng hoặc bị gỡ |
 
+Bảng **THEO TÊN MIỀN** ở cuối nhật ký cho biết số thật của từng website. Nhiều website có thể gắn chung một mã
+GA4, khi đó bảng TỔNG HỢP đếm trùng. Mỗi tên miền chỉ lấy một dòng (ưu tiên property của chính website đó), đừng
+cộng các dòng lại. Bỏ qua `localhost`, `staging.`, `mail.` và các tên miền lạ.
+
 Cần nhớ:
 
 - Một lượt bấm là ý định liên hệ, chưa chắc là khách thật.
