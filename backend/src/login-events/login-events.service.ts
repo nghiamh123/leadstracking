@@ -3,21 +3,13 @@ import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { buildPageMeta } from '../common/pagination.js';
 import { addDays, fromVnDateTime, startOfTodayVn } from '../common/vn-time.js';
+import { normalizeDomain } from '../common/domain.js';
 import { IngestLoginEventDto } from './dto/ingest-login-event.dto.js';
 import { GeoIpService } from './geo-ip.service.js';
 
 const RETENTION_DAYS = 90;
 // Từ ngần này lần đăng nhập sai trong 1 giờ trên cùng 1 website + username thì coi là đáng ngờ.
 const SUSPICIOUS_FAILS = 5;
-
-function normalizeDomain(raw: string): string {
-  return raw
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, '')
-    .replace(/^www\./, '')
-    .replace(/\/.*$/, '');
-}
 
 @Injectable()
 export class LoginEventsService {

@@ -4,11 +4,14 @@ import { formatNumber, formatPercent } from "../../lib/format";
 interface FunnelStage {
   label: string;
   value: number;
-  tone: "ink" | "blue" | "green";
+  tone: "ink" | "yellow" | "blue" | "green";
+  /** Hai tầng không so được với nhau (VD mới gắn mã đo một phần website): hiện "—" thay vì tỷ lệ sai lệch. */
+  hideRate?: boolean;
 }
 
 const toneBar: Record<FunnelStage["tone"], string> = {
   ink: "bg-ink",
+  yellow: "bg-pale-yellow-ink",
   blue: "bg-brand",
   green: "bg-pale-green-ink",
 };
@@ -22,7 +25,7 @@ export function FunnelChart({ stages }: { stages: FunnelStage[] }) {
         const ratio = stage.value / max;
         const barWidthPct = max === 0 ? 6 : 6 + 94 * Math.sqrt(ratio);
         const prev = i > 0 ? stages[i - 1].value : null;
-        const conv = prev ? (stage.value / prev) * 100 : null;
+        const conv = prev && !stage.hideRate ? (stage.value / prev) * 100 : null;
 
         return (
           <div key={stage.label} className="flex flex-1 items-start gap-4">

@@ -77,6 +77,7 @@ export class DashboardController {
       'Traffic->Lead (%)',
       'Lead->Đơn (%)',
       'Traffic->Đơn (%)',
+      'Tín hiệu',
     ];
     const csv = [
       header.join(','),
@@ -89,6 +90,7 @@ export class DashboardController {
           r.leadRate.toFixed(1),
           r.orderRate.toFixed(1),
           r.totalRate.toFixed(1),
+          r.signalCount ?? '',
         ].join(','),
       ),
     ].join('\n');

@@ -100,6 +100,23 @@ enum TicketCategory {
   other
 }
 
+/// Cách khách liên hệ từ website (bấm nút gọi, Zalo, Messenger hoặc gửi form).
+enum SignalType {
+  call
+  zalo
+  messenger
+  form
+}
+
+/// Khách tới website từ đâu (suy ra từ referrer/UTM của trang đầu tiên trong phiên).
+enum SignalSource {
+  organic
+  ads
+  social
+  referral
+  direct
+}
+
 /// `tool` = kết quả tool gửi lại cho model (gửi lên API với role "user"),
 /// tách riêng để đếm/cắt lịch sử theo tin nhắn thật của người dùng.
 enum AssistantMessageRole {
@@ -141,6 +158,7 @@ model User {
   ticketComments         TicketComment[]
   ticketImages           TicketImage[]
   emailTokens            EmailToken[]
+  usageEvents            UsageEvent[]
 
   @@map("users")
 }
@@ -166,6 +184,7 @@ model Website {
   hostings     HostingAccount[]
   loginEvents  LoginEvent[]
   tickets      Ticket[]
+  signals      SignalEvent[]
 
   @@map("websites")
 }
@@ -515,4 +534,47 @@ model NotificationRun {
   createdAt DateTime @default(now()) @map("created_at")
 
   @@map("notification_runs")
+}
+
+/// Tín hiệu liên hệ tự động đếm trên website (script app/public/lt.js gửi về POST /signals).
+/// Là Ý ĐỊNH liên hệ, không phải Lead: không lưu tên, SĐT, nội dung form hay IP của khách.
+/// Chỉ lưu đường dẫn (bỏ query string) để ghép được với dữ liệu theo trang của Search Console.
+model SignalEvent {
+  id           String       @id @default(cuid())
+  websiteId    String       @map("website_id")
+  type         SignalType
+  /// Trang khách đang xem lúc bấm.
+  pagePath     String       @map("page_path")
+  /// Trang đầu tiên của phiên - trang đã "kéo" khách vào website.
+  landingPath  String       @map("landing_path")
+  source       SignalSource
+  referrerHost String?      @map("referrer_host")
+  utmSource    String?      @map("utm_source")
+  utmMedium    String?      @map("utm_medium")
+  utmCampaign  String?      @map("utm_campaign")
+  /// Mã ngẫu nhiên của một lượt ghé thăm, hết hạn sau 30 phút không hoạt động.
+  sessionId    String       @map("session_id")
+  occurredAt   DateTime     @default(now()) @map("occurred_at")
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  // Một lượt ghé thăm bấm Zalo nhiều lần vẫn chỉ là 1 tín hiệu Zalo.
+  @@unique([websiteId, sessionId, type])
+  @@index([websiteId, occurredAt])
+  @@index([occurredAt])
+  @@map("signal_events")
+}
+
+/// Người dùng mở trang nào trong app - để biết tính năng nào thật sự được dùng. Tự xoá sau 90 ngày.
+model UsageEvent {
+  id     String   @id @default(cuid())
+  userId String   @map("user_id")
+  path   String
+  at     DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, at])
+  @@index([at])
+  @@map("usage_events")
 }

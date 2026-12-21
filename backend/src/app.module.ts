@@ -16,6 +16,8 @@ import { FollowupsModule } from './followups/followups.module.js';
 import { HostingsModule } from './hostings/hostings.module.js';
 import { LoginEventsModule } from './login-events/login-events.module.js';
 import { TicketsModule } from './tickets/tickets.module.js';
+import { SignalsModule } from './signals/signals.module.js';
+import { UsageModule } from './usage/usage.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 
 @Module({
@@ -37,6 +39,8 @@ import { NotificationsModule } from './notifications/notifications.module.js';
     HostingsModule,
     LoginEventsModule,
     TicketsModule,
+    SignalsModule,
+    UsageModule,
     AssistantModule,
   ],
 })

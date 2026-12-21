@@ -228,6 +228,8 @@ export interface WebsiteFunnelRow {
   websiteId: string;
   websiteName: string;
   clicks: number;
+  /** null = website chưa gắn mã đo tín hiệu. */
+  signalCount: number | null;
   leadCount: number;
   orderCount: number;
   leadRate: number;
@@ -244,6 +246,19 @@ export interface WebsiteTrendResponse {
   data: WebsiteTrendPoint[];
 }
 
+export type SignalType = "call" | "zalo" | "messenger" | "form";
+export type SignalSource = "organic" | "ads" | "social" | "referral" | "direct";
+
+/** Tín hiệu liên hệ tự động đếm trên website (script lt.js). */
+export interface SignalReport {
+  total: number;
+  connectedSites: number;
+  since: string | null;
+  byType: { type: SignalType; count: number }[];
+  bySource: { source: SignalSource; count: number }[];
+  topPages: { websiteId: string; landingPath: string; count: number }[];
+}
+
 export interface DashboardOverview {
   summary: DashboardSummary;
   previous: DashboardSummary;
@@ -252,6 +267,7 @@ export interface DashboardOverview {
   /** Chỉ có khi xem tất cả website. */
   trendByWebsite: WebsiteTrendResponse | null;
   byWebsite: WebsiteFunnelRow[];
+  signals: SignalReport;
 }
 
 export const dashboardApi = {
@@ -494,6 +510,32 @@ export const loginEventsApi = {
       `/login-events${qs({ ...params, page: String(params.page), pageSize: String(params.pageSize) })}`,
     ),
   summary: () => apiFetch<LoginEventsSummary>("/login-events/summary"),
+};
+
+// ---- Tín hiệu từ website (script lt.js) ----
+export const signalsApi = {
+  statusByWebsite: () => apiFetch<LoginTrackingStatus[]>("/signals/status-by-website"),
+};
+
+/** Thẻ script để dán vào website. data-endpoint chỉ cần khi API khác tên miền với app (VD lúc dev). */
+export function signalSnippet(websiteId: string): string {
+  const { origin } = window.location;
+  const endpoint = new URL(`${API_BASE}/signals`, origin).href;
+  const custom = endpoint === `${origin}/api/signals` ? "" : ` data-endpoint="${endpoint}"`;
+  return `<script async src="${origin}/lt.js" data-site="${websiteId}"${custom}></script>`;
+}
+
+// ---- Mức sử dụng app ----
+export interface UsageSummaryRow {
+  userId: string;
+  activeDays: number;
+  dashboardViews: number;
+  lastAt: string;
+}
+
+export const usageApi = {
+  track: (path: string) => apiFetch<void>("/usage", { method: "POST", body: JSON.stringify({ path }) }),
+  summary: () => apiFetch<UsageSummaryRow[]>("/usage/summary"),
 };
 
 // ---- Chăm sóc khách (lần liên hệ + lịch nhắc) ----

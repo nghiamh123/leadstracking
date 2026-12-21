@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SignalsService } from '../signals/signals.service.js';
 import { leadOrderScope } from '../common/scope.js';
 import type { JwtPayload } from '../common/types/jwt-payload.js';
 
@@ -40,7 +41,10 @@ function latestDate(...lists: Iterable<string>[]): string | undefined {
 
 @Injectable()
 export class DashboardService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private signals: SignalsService,
+  ) {}
 
   async summary(user: JwtPayload, query: DashboardQuery) {
     const [clicks, leadCount, orderCount] = await Promise.all([
@@ -125,9 +129,9 @@ export class DashboardService {
   }
 
   async byWebsite(user: JwtPayload, query: Omit<DashboardQuery, 'websiteId'>) {
-    // 4 query gom nhóm theo website thay vì 3 query cho mỗi website (N+1).
+    // Query gom nhóm theo website thay vì vài query cho mỗi website (N+1).
     const range = { gte: new Date(query.start), lte: new Date(query.end) };
-    const [websites, traffic, leads, orders] = await Promise.all([
+    const [websites, traffic, leads, orders, signalsBySite] = await Promise.all([
       this.prisma.website.findMany({ select: { id: true, name: true } }),
       this.prisma.gscDailyTraffic.groupBy({
         by: ['websiteId'],
@@ -144,6 +148,7 @@ export class DashboardService {
         where: { AND: this.leadOrderConditions(user, query) },
         _count: { _all: true },
       }),
+      this.signals.countBySite(query),
     ]);
     const clicksBySite = new Map(traffic.map((t) => [t.websiteId, t._sum.clicks ?? 0]));
     const leadsBySite = new Map(leads.map((l) => [l.websiteId, l._count._all]));
@@ -157,6 +162,8 @@ export class DashboardService {
         websiteId: site.id,
         websiteName: site.name,
         clicks,
+        // null = website chưa gắn mã đo, khác với 0 = đã gắn nhưng chưa có ai liên hệ.
+        signalCount: signalsBySite.get(site.id) ?? null,
         leadCount,
         orderCount,
         leadRate: pct(leadCount, clicks),
@@ -173,14 +180,15 @@ export class DashboardService {
    */
   async overview(user: JwtPayload, query: DashboardQuery & { prevStart: string; prevEnd: string }) {
     const { prevStart, prevEnd, ...current } = query;
-    const [summary, previous, trend, trendByWebsite, byWebsite] = await Promise.all([
+    const [summary, previous, trend, trendByWebsite, byWebsite, signals] = await Promise.all([
       this.summary(user, current),
       this.summary(user, { ...current, start: prevStart, end: prevEnd }),
       current.websiteId ? this.trend(user, current) : null,
       current.websiteId ? null : this.trendByWebsite(current),
       this.byWebsite(user, { start: current.start, end: current.end, salesRepId: current.salesRepId }),
+      this.signals.report(current),
     ]);
-    return { summary, previous, trend, trendByWebsite, byWebsite };
+    return { summary, previous, trend, trendByWebsite, byWebsite, signals };
   }
 
   private sumClicks(query: DashboardQuery) {
