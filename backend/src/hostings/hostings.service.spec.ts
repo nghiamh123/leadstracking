@@ -70,6 +70,17 @@ describe('HostingsService', () => {
     expect(prisma.hostingAccount.update.mock.calls[1][0].data.passwordEncrypted).toBeNull();
   });
 
+  it('đổi sang hosting khác thì xoá số dung lượng cũ, sửa thông tin khác thì giữ', async () => {
+    const { service, prisma } = setup();
+    await service.create({ websiteId: 'w1', loginUrl: 'https://host.vn:2083', username: 'abc' });
+
+    await service.update('h1', { websiteId: 'w1', loginUrl: 'https://host.vn:2083', username: 'abc', note: 'x' });
+    expect(prisma.hostingAccount.update.mock.calls[0][0].data.storageDays).toBeUndefined();
+
+    await service.update('h1', { username: 'khac' });
+    expect(prisma.hostingAccount.update.mock.calls[1][0].data.storageDays).toEqual({ deleteMany: {} });
+  });
+
   it('chưa cấu hình key thì báo lỗi rõ ràng khi lưu mật khẩu', async () => {
     const { service } = setup('');
     await expect(

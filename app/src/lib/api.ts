@@ -172,6 +172,8 @@ export const hostingsApi = {
   update: (id: string, data: Partial<HostingInput>) =>
     apiFetch<HostingAccount>(`/hostings/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   remove: (id: string) => apiFetch<{ ok: true }>(`/hostings/${id}`, { method: "DELETE" }),
+  /** Đo lại dung lượng ngay, trả về danh sách đã cập nhật. */
+  syncStorage: () => apiFetch<HostingAccount[]>("/hostings/storage/sync", { method: "POST" }),
   revealPassword: (id: string) => apiFetch<{ password: string }>(`/hostings/${id}/password`),
 };
 

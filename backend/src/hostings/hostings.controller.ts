@@ -7,6 +7,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Role } from '../generated/prisma/enums.js';
 import type { JwtPayload } from '../common/types/jwt-payload.js';
 import { HostingsService } from './hostings.service.js';
+import { HostingStorageService } from './hosting-storage.service.js';
 import { CreateHostingDto } from './dto/create-hosting.dto.js';
 import { UpdateHostingDto } from './dto/update-hosting.dto.js';
 
@@ -16,7 +17,10 @@ import { UpdateHostingDto } from './dto/update-hosting.dto.js';
 @Roles(Role.admin)
 @Controller('hostings')
 export class HostingsController {
-  constructor(private hostingsService: HostingsService) {}
+  constructor(
+    private hostingsService: HostingsService,
+    private storageService: HostingStorageService,
+  ) {}
 
   @Get()
   findAll() {
@@ -26,6 +30,13 @@ export class HostingsController {
   @Post()
   create(@Body() dto: CreateHostingDto) {
     return this.hostingsService.create(dto);
+  }
+
+  /** Đo dung lượng ngay, không đợi lượt tự động lúc 4 giờ sáng. */
+  @Post('storage/sync')
+  async syncStorage() {
+    await this.storageService.syncAll();
+    return this.hostingsService.findAll();
   }
 
   @Patch(':id')

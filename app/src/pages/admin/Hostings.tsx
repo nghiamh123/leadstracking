@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  ArrowsClockwise,
   ArrowSquareOut,
   Check,
   Copy,
@@ -11,6 +12,7 @@ import {
 } from "@phosphor-icons/react";
 import { Modal } from "../../components/ui/Modal";
 import { Select } from "../../components/ui/Select";
+import { StorageCell } from "../../components/ui/StorageCell";
 import { useWebsites } from "../../lib/hooks";
 import { hostingsApi, ApiError } from "../../lib/api";
 import type { HostingAccount } from "../../lib/types";
@@ -51,6 +53,15 @@ function displayHost(url: string): string {
   }
 }
 
+/** Hai dòng cùng máy chủ và cùng tài khoản là chung một gói hosting. */
+function accountKey(h: HostingAccount): string {
+  try {
+    return `${new URL(h.loginUrl).origin} ${h.username ?? h.id}`;
+  } catch {
+    return h.id;
+  }
+}
+
 /**
  * Ghi clipboard với nội dung có thể chưa sẵn sàng (mật khẩu đang tải từ API). Safari chỉ cho ghi
  * clipboard trong đúng lượt click, nên phải gọi write() ngay và truyền Promise vào ClipboardItem
@@ -83,6 +94,7 @@ export function AdminHostings() {
   const [visible, setVisible] = useState<Record<string, boolean>>({});
   const [copied, setCopied] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
 
   function reload() {
     return hostingsApi
@@ -103,6 +115,23 @@ export function AdminHostings() {
     const t = setTimeout(() => setCopied(null), 1500);
     return () => clearTimeout(t);
   }, [copied]);
+
+  async function syncStorage() {
+    setSyncing(true);
+    setRowError(null);
+    try {
+      setHostings(await hostingsApi.syncStorage());
+    } catch (err) {
+      setRowError(err instanceof ApiError ? err.message : "Không đo được dung lượng.");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  const accountCounts = new Map<string, number>();
+  for (const h of hostings) {
+    if (h.storage) accountCounts.set(accountKey(h), (accountCounts.get(accountKey(h)) ?? 0) + 1);
+  }
 
   async function getPassword(id: string): Promise<string> {
     if (passwords[id] !== undefined) return passwords[id];
@@ -206,19 +235,30 @@ export function AdminHostings() {
 
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted">
           Link đăng nhập hosting của từng website. Bấm vào link để mở trang hosting ở cửa sổ mới,
-          rồi copy mật khẩu dán vào.
+          rồi copy mật khẩu dán vào. Dung lượng được đo tự động lúc 4 giờ sáng mỗi ngày bằng tài khoản
+          cPanel đã lưu.
         </p>
-        <button
-          onClick={openAdd}
-          disabled={websites.length === 0}
-          className="flex shrink-0 items-center gap-2 rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white active:scale-[0.98] disabled:opacity-60"
-        >
-          <Plus size={16} />
-          Thêm hosting
-        </button>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <button
+            onClick={syncStorage}
+            disabled={syncing || !hostings.some((h) => h.storage)}
+            className="flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-ink-soft hover:text-ink active:scale-[0.98] disabled:opacity-60"
+          >
+            <ArrowsClockwise size={16} className={syncing ? "animate-spin" : ""} />
+            {syncing ? "Đang đo..." : "Đo dung lượng"}
+          </button>
+          <button
+            onClick={openAdd}
+            disabled={websites.length === 0}
+            className="flex items-center gap-2 rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white active:scale-[0.98] disabled:opacity-60"
+          >
+            <Plus size={16} />
+            Thêm hosting
+          </button>
+        </div>
       </div>
 
       {(loadError || rowError) && (
@@ -229,11 +269,12 @@ export function AdminHostings() {
 
       <div className="fade-up overflow-hidden rounded-xl border border-border bg-surface">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[820px] text-sm">
+          <table className="w-full min-w-[1060px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted">
                 <th className="px-6 py-3 font-medium">Website</th>
                 <th className="px-6 py-3 font-medium">Link hosting</th>
+                <th className="px-6 py-3 font-medium">Dung lượng</th>
                 <th className="px-6 py-3 font-medium">Tài khoản</th>
                 <th className="px-6 py-3 font-medium">Mật khẩu</th>
                 <th className="px-6 py-3 font-medium" />
@@ -262,6 +303,9 @@ export function AdminHostings() {
                         {h.label}
                         {h.note && ` · ${h.note}`}
                       </p>
+                    </td>
+                    <td className="px-6 py-3">
+                      <StorageCell hosting={h} sharedBy={accountCounts.get(accountKey(h)) ?? 1} />
                     </td>
                     <td className="px-6 py-3">
                       {h.username ? (
@@ -326,14 +370,14 @@ export function AdminHostings() {
                 ))}
               {!loading && hostings.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-6 py-10 text-center text-muted">
+                  <td colSpan={6} className="px-6 py-10 text-center text-muted">
                     Chưa có hosting nào. Bấm “Thêm hosting” để lưu link và mật khẩu cho website.
                   </td>
                 </tr>
               )}
               {loading && (
                 <tr>
-                  <td colSpan={5} className="px-6 py-10 text-center text-muted">
+                  <td colSpan={6} className="px-6 py-10 text-center text-muted">
                     Đang tải...
                   </td>
                 </tr>

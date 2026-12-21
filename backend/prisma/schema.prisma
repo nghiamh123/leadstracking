@@ -406,10 +406,35 @@ model HostingAccount {
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
-  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  website     Website               @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  storageDays HostingStorageDaily[]
 
   @@index([websiteId])
   @@map("hosting_accounts")
+}
+
+/// Dung lượng hosting đo mỗi ngày một dòng (giờ VN), lấy từ cPanel. Nhiều website chung một tài khoản
+/// hosting thì usedMb/limitMb giống nhau ở các dòng đó, chỉ siteMb là riêng.
+model HostingStorageDaily {
+  id          String   @id @default(cuid())
+  hostingId   String   @map("hosting_id")
+  date        DateTime @db.Date
+  /// null = hôm đó chưa đo được (xem error).
+  usedMb      Float?   @map("used_mb")
+  /// null = không giới hạn.
+  limitMb     Float?   @map("limit_mb")
+  /// Thư mục riêng của website; null = không tách được khỏi web khác trong cùng tài khoản.
+  siteMb      Float?   @map("site_mb")
+  inodesUsed  Int?     @map("inodes_used")
+  inodesLimit Int?     @map("inodes_limit")
+  /// Lỗi của lần đo gần nhất trong ngày; null = đo được.
+  error       String?
+  checkedAt   DateTime @map("checked_at")
+
+  hosting HostingAccount @relation(fields: [hostingId], references: [id], onDelete: Cascade)
+
+  @@unique([hostingId, date])
+  @@map("hosting_storage_daily")
 }
 
 // Lượt đăng nhập vào trang admin của từng website (do website tự báo về qua POST /login-events).
