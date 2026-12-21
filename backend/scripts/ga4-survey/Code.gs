@@ -18,7 +18,7 @@ const CONFIG = {
   onlyProperties: [],
 };
 
-// Nhận diện link liên hệ. Cú pháp RE2 (GA4 dùng).
+// Cùng quy tắc nhận diện link với mã đo lt.js của app. Cú pháp RE2 (GA4 dùng).
 const LINK_PATTERNS = {
   zalo: '^(zalo:|https?://([^/]+\\.)?zalo\\.me([/?#:]|$))',
   messenger:

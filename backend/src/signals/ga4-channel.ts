@@ -1,7 +1,7 @@
 import { SignalSource } from '../generated/prisma/enums.js';
 
 /**
- * Quy "nhóm kênh mặc định" của GA4 về các nguồn app đang dùng.
+ * Quy "nhóm kênh mặc định" của GA4 về các nguồn app đang dùng (cùng cách hiểu với classify-source.ts).
  * "Unassigned" và "(not set)" là GA4 không biết nguồn: gom với direct, giao diện ghi "Trực tiếp / không rõ".
  */
 export function ga4ChannelToSource(channel: string): SignalSource {

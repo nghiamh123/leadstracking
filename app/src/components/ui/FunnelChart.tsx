@@ -5,7 +5,7 @@ interface FunnelStage {
   label: string;
   value: number;
   tone: "ink" | "yellow" | "blue" | "green";
-  /** Hai tầng không so được với nhau (VD mới đo được một phần website): hiện "—" thay vì tỷ lệ sai lệch. */
+  /** Hai tầng không so được với nhau (VD mới gắn mã đo một phần website): hiện "—" thay vì tỷ lệ sai lệch. */
   hideRate?: boolean;
 }
 

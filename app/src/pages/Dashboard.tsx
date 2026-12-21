@@ -72,7 +72,7 @@ export function Dashboard() {
   const websiteRows = overview?.byWebsite ?? [];
 
   // Chỉ thêm tầng Tín hiệu khi đã có website đo được; tỷ lệ chỉ đúng khi mọi website đang xem
-  // đều đo được và đã đo suốt khoảng thời gian chọn.
+  // đều đã gắn và đã đo suốt khoảng thời gian chọn.
   const signals = overview?.signals;
   const sitesInView = filters.websiteId ? 1 : websites.length;
   const hasSignals = !!signals && signals.connectedSites > 0;

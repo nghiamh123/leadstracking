@@ -162,7 +162,7 @@ export class DashboardService {
         websiteId: site.id,
         websiteName: site.name,
         clicks,
-        // null = website chưa đo được, khác với 0 = đã đo nhưng chưa có ai liên hệ.
+        // null = website chưa gắn mã đo, khác với 0 = đã gắn nhưng chưa có ai liên hệ.
         signalCount: signalsBySite.get(site.id) ?? null,
         leadCount,
         orderCount,

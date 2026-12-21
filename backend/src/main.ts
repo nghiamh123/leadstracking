@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { IncomingMessage } from 'node:http';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module.js';
@@ -13,6 +14,14 @@ async function bootstrap() {
   // Mặc định 100kb là quá nhỏ cho POST /api/gsc/ingest: Apps Script gửi tới 5000
   // từ khoá/lần (~600kb). Nginx phía trước giới hạn ~1mb nên để 2mb ở đây.
   app.useBodyParser('json', { limit: '2mb' });
+  // Script lt.js trên website gửi JSON dạng text/plain (xem signals/parse-signal.ts). Chỉ mở cho đúng
+  // endpoint này; các route khác vẫn chỉ nhận application/json.
+  app.useBodyParser('text', {
+    limit: '8kb',
+    type: (req: IncomingMessage) => req.url?.split('?')[0] === '/api/signals',
+  });
+  // Tin X-Forwarded-For khi request đi qua nginx cùng máy, để req.ip là IP thật của khách.
+  app.set('trust proxy', 'loopback');
 
   app.setGlobalPrefix('api');
   app.use(cookieParser());

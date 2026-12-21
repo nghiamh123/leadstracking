@@ -7,7 +7,7 @@ import { Link } from "react-router-dom";
  * Search Console) được chuyển sang Production. Sửa nội dung khi app thu thập
  * thêm loại dữ liệu mới.
  */
-const UPDATED_AT = "15/12/2026";
+const UPDATED_AT = "18/12/2026";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -52,8 +52,22 @@ export function Privacy() {
         <Section title="Dữ liệu tài khoản và nghiệp vụ">
           <p>
             Với người dùng nội bộ, ứng dụng lưu họ tên, email đăng nhập, vai trò và lịch sử đăng nhập (thời điểm, địa chỉ
-            IP, trình duyệt) để bảo mật tài khoản. Dữ liệu Lead, Đơn hàng và Ticket do nhân viên nhập để phục vụ công
+            IP, trình duyệt) để bảo mật tài khoản, và trang nào trong ứng dụng được mở (tự xoá sau 90 ngày) để cải thiện
+            công cụ. Dữ liệu Lead, Đơn hàng và Ticket do nhân viên nhập để phục vụ công
             việc.
+          </p>
+        </Section>
+
+        <Section title="Tín hiệu liên hệ trên các website do công ty quản lý">
+          <p>
+            Website có gắn mã đo của ứng dụng sẽ ghi nhận khi khách bấm gọi điện, Zalo, Messenger hoặc gửi form: loại
+            liên hệ, trang đang xem, trang đầu tiên của lượt ghé thăm, nguồn truy cập (tên miền giới thiệu, thẻ UTM) và
+            thời điểm.
+          </p>
+          <p>
+            Mã đo không thu tên, số điện thoại hay nội dung form, không đặt cookie và không lưu địa chỉ IP. Nó lưu trên
+            trình duyệt của khách một mã ngẫu nhiên cho mỗi lượt ghé thăm, được thay mới sau 30 phút không hoạt động và
+            không dùng để nhận diện cá nhân.
           </p>
         </Section>
 

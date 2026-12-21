@@ -43,7 +43,7 @@ function setup() {
       ]),
     },
   };
-  // w2 chưa đo được nên không có trong Map.
+  // w2 chưa gắn mã đo nên không có trong Map.
   const signals = {
     countBySite: vi.fn().mockResolvedValue(new Map([['w1', 3]])),
     report: vi.fn().mockResolvedValue({ total: 3 }),
@@ -162,7 +162,7 @@ describe('DashboardService', () => {
       orderRate: 25,
       totalRate: 2.5,
     });
-    // Chưa đo được = null, không phải 0.
+    // Chưa gắn mã đo = null, không phải 0.
     expect(b.signalCount).toBeNull();
     expect(b).toMatchObject({ clicks: 0, leadCount: 0, orderCount: 0, leadRate: 0, orderRate: 0, totalRate: 0 });
   });

@@ -6,7 +6,7 @@ import { Select } from "../../components/ui/Select";
 import { Pagination, DEFAULT_PAGE_SIZE_OPTIONS } from "../../components/ui/Pagination";
 import { roleLabels, useSession } from "../../lib/session";
 import { useUsers } from "../../lib/hooks";
-import { usersApi, ApiError, type UserOwnedDataCounts } from "../../lib/api";
+import { usageApi, usersApi, ApiError, type UsageSummaryRow, type UserOwnedDataCounts } from "../../lib/api";
 import type { AppUser, Role } from "../../lib/types";
 
 const roleTone: Record<Role, "ink" | "blue" | "green" | "yellow"> = {
@@ -37,6 +37,15 @@ export function AdminUsers() {
   const { users, loading, reload } = useUsers();
   const { currentUser } = useSession();
   const canDelete = !!currentUser?.isSuperAdmin;
+
+  // null = chưa tải được: không hiện "Chưa mở app" khi thật ra là lỗi mạng.
+  const [usage, setUsage] = useState<Record<string, UsageSummaryRow> | null>(null);
+  useEffect(() => {
+    usageApi
+      .summary()
+      .then((rows) => setUsage(Object.fromEntries(rows.map((r) => [r.userId, r]))))
+      .catch(() => undefined);
+  }, []);
 
   const [deleteFor, setDeleteFor] = useState<AppUser | null>(null);
   const [ownedData, setOwnedData] = useState<UserOwnedDataCounts | null>(null);
@@ -200,6 +209,21 @@ export function AdminUsers() {
                           title="Người này vẫn dùng mật khẩu admin cấp - sẽ bị yêu cầu tự đổi khi đăng nhập"
                         >
                           Chưa đổi mật khẩu
+                        </p>
+                      )}
+                      {usage && (
+                        <p
+                          className="mt-0.5 text-[11px] font-normal text-muted"
+                          title={
+                            usage[u.id] &&
+                            `Mở Tổng quan ${usage[u.id].dashboardViews} lần · Gần nhất: ${new Date(
+                              usage[u.id].lastAt,
+                            ).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`
+                          }
+                        >
+                          {usage[u.id]
+                            ? `Dùng ${usage[u.id].activeDays}/30 ngày`
+                            : "Chưa mở app"}
                         </p>
                       )}
                     </td>

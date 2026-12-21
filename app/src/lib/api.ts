@@ -228,7 +228,7 @@ export interface WebsiteFunnelRow {
   websiteId: string;
   websiteName: string;
   clicks: number;
-  /** null = website chưa đo được tín hiệu. */
+  /** null = website chưa đo được tín hiệu (chưa gắn mã, GA4 cũng không có). */
   signalCount: number | null;
   leadCount: number;
   orderCount: number;
@@ -249,10 +249,12 @@ export interface WebsiteTrendResponse {
 export type SignalType = "call" | "zalo" | "messenger" | "form";
 export type SignalSource = "organic" | "ads" | "social" | "referral" | "direct";
 
-/** Tín hiệu liên hệ trên website, lấy từ GA4. */
+/** Tín hiệu liên hệ tự động đếm trên website (script lt.js) hoặc lấy từ GA4. */
 export interface SignalReport {
   total: number;
   connectedSites: number;
+  /** Trong đó, số website có số liệu lấy từ GA4 trong khoảng đang xem. */
+  ga4Sites: number;
   since: string | null;
   byType: { type: SignalType; count: number }[];
   bySource: { source: SignalSource; count: number }[];
@@ -512,15 +514,35 @@ export const loginEventsApi = {
   summary: () => apiFetch<LoginEventsSummary>("/login-events/summary"),
 };
 
-// ---- Tín hiệu từ website (GA4) ----
-export interface SignalStatus {
-  websiteId: string;
-  /** Ngày gần nhất có tín hiệu. */
+// ---- Tín hiệu từ website (script lt.js) ----
+export interface SignalStatus extends LoginTrackingStatus {
+  /** Ngày gần nhất có tín hiệu lấy từ GA4; null = chưa có số GA4. */
   ga4LastDate: string | null;
 }
 
 export const signalsApi = {
   statusByWebsite: () => apiFetch<SignalStatus[]>("/signals/status-by-website"),
+};
+
+/** Thẻ script để dán vào website. data-endpoint chỉ cần khi API khác tên miền với app (VD lúc dev). */
+export function signalSnippet(websiteId: string): string {
+  const { origin } = window.location;
+  const endpoint = new URL(`${API_BASE}/signals`, origin).href;
+  const custom = endpoint === `${origin}/api/signals` ? "" : ` data-endpoint="${endpoint}"`;
+  return `<script async src="${origin}/lt.js" data-site="${websiteId}"${custom}></script>`;
+}
+
+// ---- Mức sử dụng app ----
+export interface UsageSummaryRow {
+  userId: string;
+  activeDays: number;
+  dashboardViews: number;
+  lastAt: string;
+}
+
+export const usageApi = {
+  track: (path: string) => apiFetch<void>("/usage", { method: "POST", body: JSON.stringify({ path }) }),
+  summary: () => apiFetch<UsageSummaryRow[]>("/usage/summary"),
 };
 
 // ---- Chăm sóc khách (lần liên hệ + lịch nhắc) ----

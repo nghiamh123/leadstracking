@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { ArrowsClockwise, PencilSimple, Plus, UploadSimple } from "@phosphor-icons/react";
+import { ArrowsClockwise, Code, PencilSimple, Plus, UploadSimple } from "@phosphor-icons/react";
 import { Badge } from "../../components/ui/Badge";
 import { Modal } from "../../components/ui/Modal";
 import { Pagination, DEFAULT_PAGE_SIZE_OPTIONS } from "../../components/ui/Pagination";
 import { useWebsites } from "../../lib/hooks";
-import { websitesApi, loginEventsApi, signalsApi, ApiError } from "../../lib/api";
+import { websitesApi, loginEventsApi, signalsApi, signalSnippet, ApiError } from "../../lib/api";
 import type { LoginTrackingStatus, SignalStatus } from "../../lib/api";
 import type { Website } from "../../lib/types";
 
@@ -56,6 +56,17 @@ export function AdminWebsites() {
       .then((rows) => setSignalStatus(Object.fromEntries(rows.map((r) => [r.websiteId, r]))))
       .catch(() => undefined);
   }, []);
+  const [snippetFor, setSnippetFor] = useState<Website | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  async function copySnippet(id: string) {
+    try {
+      await navigator.clipboard.writeText(signalSnippet(id));
+      setCopied(true);
+    } catch {
+      // Trình duyệt chặn clipboard: người dùng vẫn bôi đen và copy tay được.
+    }
+  }
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState<Website | null>(null);
   const [form, setForm] = useState<WebsiteForm>(emptyForm);
@@ -302,15 +313,34 @@ export function AdminWebsites() {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      {signalStatus[w.id]?.ga4LastDate ? (
-                        <span
-                          title={`Lượt bấm gần nhất GA4 ghi nhận: ${signalStatus[w.id].ga4LastDate!.split("-").reverse().join("/")}`}
+                      <div className="flex flex-col items-start gap-1">
+                        {signalStatus[w.id]?.lastEventAt && (
+                          <span
+                            title={`Gần nhất: ${new Date(signalStatus[w.id].lastEventAt!).toLocaleString("vi-VN", {
+                              timeZone: "Asia/Ho_Chi_Minh",
+                            })}`}
+                          >
+                            <Badge tone="green">{`${signalStatus[w.id].eventCount} tín hiệu`}</Badge>
+                          </span>
+                        )}
+                        {signalStatus[w.id]?.ga4LastDate && (
+                          <span
+                            title={`Lượt bấm gần nhất GA4 ghi nhận: ${signalStatus[w.id].ga4LastDate!.split("-").reverse().join("/")}`}
+                          >
+                            <Badge tone="blue">Có số GA4</Badge>
+                          </span>
+                        )}
+                        <button
+                          onClick={() => {
+                            setCopied(false);
+                            setSnippetFor(w);
+                          }}
+                          className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-ink-soft hover:text-ink"
                         >
-                          <Badge tone="blue">Có số GA4</Badge>
-                        </span>
-                      ) : (
-                        <span className="text-muted">—</span>
-                      )}
+                          <Code size={14} />
+                          Lấy mã đo
+                        </button>
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-3">
@@ -375,6 +405,30 @@ export function AdminWebsites() {
           >
             {busy ? "Đang lưu..." : "Thêm website"}
           </button>
+        </Modal>
+      )}
+
+      {snippetFor && (
+        <Modal title={`Mã đo tín hiệu — ${snippetFor.name}`} onClose={() => setSnippetFor(null)}>
+          <div className="flex flex-col gap-3 text-sm text-ink-soft">
+            <p>
+              Dán đoạn mã này vào mọi trang của {snippetFor.domain}, ngay trước thẻ{" "}
+              <code className="text-xs">&lt;/body&gt;</code>. Mỗi website có mã riêng.
+            </p>
+            <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-surface-alt p-3 text-xs">
+              {signalSnippet(snippetFor.id)}
+            </pre>
+            <p className="text-xs text-muted">
+              Đếm lượt bấm gọi, Zalo, Messenger và gửi form. Không thu tên, số điện thoại hay nội dung form. Trước khi
+              gắn, hãy bổ sung việc đo này vào chính sách bảo mật của website.
+            </p>
+            <button
+              onClick={() => copySnippet(snippetFor.id)}
+              className="rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white active:scale-[0.98]"
+            >
+              {copied ? "Đã sao chép" : "Sao chép mã"}
+            </button>
+          </div>
         </Modal>
       )}
 

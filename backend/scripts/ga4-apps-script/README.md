@@ -28,4 +28,6 @@ email cho tài khoản chạy script.
 - GA4 của các website này hiện không ghi nhận lượt bấm gọi, dù trang có link `tel:`.
 - Form là sự kiện `form_submit` tự động của GA4, có thể gồm cả form tìm kiếm.
 - Website không khai báo trong `CONFIG.sites` hiện "—" (chưa đo được), khác với 0.
+- Website đã gắn mã đo `lt.js`: từ ngày có tín hiệu đầu tiên, app chỉ dùng số của `lt.js`, bỏ số GA4 để
+  không đếm hai lần.
 - Gửi lại cùng khoảng ngày thì số cũ được thay, không cộng dồn.

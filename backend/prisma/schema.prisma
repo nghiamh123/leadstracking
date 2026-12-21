@@ -110,7 +110,7 @@ enum SignalType {
   form
 }
 
-/// Khách tới website từ đâu (quy từ nhóm kênh của GA4, xem ga4-channel.ts).
+/// Khách tới website từ đâu (suy ra từ referrer/UTM của trang đầu tiên trong phiên).
 enum SignalSource {
   organic
   ads
@@ -160,6 +160,7 @@ model User {
   ticketComments         TicketComment[]
   ticketImages           TicketImage[]
   emailTokens            EmailToken[]
+  usageEvents            UsageEvent[]
 
   @@map("users")
 }
@@ -185,6 +186,7 @@ model Website {
   hostings     HostingAccount[]
   loginEvents  LoginEvent[]
   tickets      Ticket[]
+  signals      SignalEvent[]
   ga4Signals   Ga4SignalDaily[]
 
   @@map("websites")
@@ -537,8 +539,37 @@ model NotificationRun {
   @@map("notification_runs")
 }
 
-/// Tín hiệu liên hệ theo ngày lấy từ GA4, do Apps Script đẩy lên (scripts/ga4-apps-script).
-/// Là Ý ĐỊNH liên hệ, không phải Lead, và chỉ là số tổng: không có từng lượt hay thông tin khách.
+/// Tín hiệu liên hệ tự động đếm trên website (script app/public/lt.js gửi về POST /signals).
+/// Là Ý ĐỊNH liên hệ, không phải Lead: không lưu tên, SĐT, nội dung form hay IP của khách.
+/// Chỉ lưu đường dẫn (bỏ query string) để ghép được với dữ liệu theo trang của Search Console.
+model SignalEvent {
+  id           String       @id @default(cuid())
+  websiteId    String       @map("website_id")
+  type         SignalType
+  /// Trang khách đang xem lúc bấm.
+  pagePath     String       @map("page_path")
+  /// Trang đầu tiên của phiên - trang đã "kéo" khách vào website.
+  landingPath  String       @map("landing_path")
+  source       SignalSource
+  referrerHost String?      @map("referrer_host")
+  utmSource    String?      @map("utm_source")
+  utmMedium    String?      @map("utm_medium")
+  utmCampaign  String?      @map("utm_campaign")
+  /// Mã ngẫu nhiên của một lượt ghé thăm, hết hạn sau 30 phút không hoạt động.
+  sessionId    String       @map("session_id")
+  occurredAt   DateTime     @default(now()) @map("occurred_at")
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  // Một lượt ghé thăm bấm Zalo nhiều lần vẫn chỉ là 1 tín hiệu Zalo.
+  @@unique([websiteId, sessionId, type])
+  @@index([websiteId, occurredAt])
+  @@index([occurredAt])
+  @@map("signal_events")
+}
+
+/// Tín hiệu liên hệ theo ngày lấy từ GA4, do Apps Script đẩy lên (scripts/ga4-apps-script). Tách khỏi
+/// signal_events vì GA4 chỉ có số tổng, không có từng lượt.
 model Ga4SignalDaily {
   id          String       @id @default(cuid())
   websiteId   String       @map("website_id")
@@ -555,4 +586,18 @@ model Ga4SignalDaily {
   @@unique([websiteId, date, type, source, landingPath])
   @@index([date])
   @@map("ga4_signal_daily")
+}
+
+/// Người dùng mở trang nào trong app - để biết tính năng nào thật sự được dùng. Tự xoá sau 90 ngày.
+model UsageEvent {
+  id     String   @id @default(cuid())
+  userId String   @map("user_id")
+  path   String
+  at     DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, at])
+  @@index([at])
+  @@map("usage_events")
 }

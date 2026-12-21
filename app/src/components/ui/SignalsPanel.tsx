@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import type { SignalReport, SignalSource, SignalType } from "../../lib/api";
 import type { Website } from "../../lib/types";
 import { formatNumber, formatPercent } from "../../lib/format";
@@ -56,7 +57,7 @@ function Breakdown({ title, rows, total }: { title: string; rows: { label: strin
 function ga4Note(report: SignalReport): string {
   const has = (type: SignalType) => report.byType.some((r) => r.type === type);
   return [
-    " Số từ Google Analytics, cập nhật mỗi sáng, đến hết hôm trước",
+    ` Số từ Google Analytics${report.ga4Sites < report.connectedSites ? ` (${report.ga4Sites} website)` : ""} cập nhật mỗi sáng, đến hết hôm trước`,
     !has("call") && "chưa đếm được lượt bấm gọi",
     has("form") && "form có thể gồm cả form tìm kiếm",
   ]
@@ -81,7 +82,11 @@ export function SignalsPanel({
     if (!isAdmin) return null;
     return (
       <div className="fade-up rounded-xl border border-dashed border-border bg-surface p-6 text-sm text-muted">
-        Chưa có số liệu liên hệ từ Google Analytics cho {sitesInView === 1 ? "website này" : "website nào"}.
+        Chưa có tín hiệu tự động từ {sitesInView === 1 ? "website này" : "website nào"}. Lấy mã đo ở{" "}
+        <Link to="/admin/websites" className="font-medium text-ink underline">
+          Quản trị → Website
+        </Link>{" "}
+        để đếm lượt bấm gọi, Zalo, Messenger và gửi form.
       </div>
     );
   }
@@ -94,7 +99,7 @@ export function SignalsPanel({
         Lượt bấm gọi, Zalo, Messenger và gửi form. Đây là ý định liên hệ, chưa phải Lead. Có số liệu từ{" "}
         {new Date(report.since!).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}
         {sitesInView > 1 && ` · ${report.connectedSites}/${sitesInView} website đo được`}.
-        {ga4Note(report)}
+        {report.ga4Sites > 0 && ga4Note(report)}
       </p>
 
       {report.total === 0 ? (

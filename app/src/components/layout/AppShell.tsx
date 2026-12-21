@@ -7,6 +7,7 @@ import { VerifyEmailBanner } from "./VerifyEmailBanner";
 import { useSession } from "../../lib/session";
 import { isPathAllowed } from "../../lib/nav";
 import { prefetchSharedData } from "../../lib/hooks";
+import { usageApi } from "../../lib/api";
 
 const titleByPath: Record<string, string> = {
   "/dashboard": "Tổng quan",
@@ -32,6 +33,11 @@ export function AppShell() {
   useEffect(() => {
     prefetchSharedData(role);
   }, [role]);
+
+  // Ghi nhận trang được mở để biết tính năng nào thật sự có người dùng; lỗi thì bỏ qua.
+  useEffect(() => {
+    if (isPathAllowed(pathname, role)) usageApi.track(pathname).catch(() => undefined);
+  }, [pathname, role]);
 
   // Mật khẩu do admin cấp: chỉ cho ở trang Tài khoản tới khi tự đổi xong.
   if (currentUser!.mustChangePassword && pathname !== "/account") {
