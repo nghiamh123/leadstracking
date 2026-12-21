@@ -24,6 +24,7 @@ interface ExportedHosting {
   loginUrl: string;
   username: string | null;
   passwordEncrypted: string | null;
+  apiTokenEncrypted?: string | null;
   note: string | null;
 }
 
@@ -39,6 +40,7 @@ async function exportTo(file: string) {
     loginUrl: r.loginUrl,
     username: r.username,
     passwordEncrypted: r.passwordEncrypted,
+    apiTokenEncrypted: r.apiTokenEncrypted,
     note: r.note,
   }));
   writeFileSync(file, JSON.stringify(data, null, 2), { mode: 0o600 });
@@ -81,6 +83,8 @@ async function importFrom(file: string) {
         loginUrl: h.loginUrl,
         username: h.username,
         passwordEncrypted: h.passwordEncrypted,
+        // File export cũ chưa có trường này: undefined = giữ nguyên token đang có.
+        apiTokenEncrypted: h.apiTokenEncrypted,
         note: h.note,
       };
       return prisma.hostingAccount.upsert({ where: { id: h.id }, create: { id: h.id, ...fields }, update: fields });

@@ -402,6 +402,8 @@ model HostingAccount {
   loginUrl          String   @map("login_url")
   username          String?
   passwordEncrypted String?  @map("password_encrypted")
+  /// API token cPanel, để đo dung lượng khi tài khoản bật xác thực 2 lớp.
+  apiTokenEncrypted String?  @map("api_token_encrypted")
   note              String?
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")

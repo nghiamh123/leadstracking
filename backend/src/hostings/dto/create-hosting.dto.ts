@@ -1,4 +1,4 @@
-import { IsOptional, IsString, IsUrl, MaxLength, MinLength } from 'class-validator';
+import { IsOptional, IsString, IsUrl, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class CreateHostingDto {
   @IsString()
@@ -23,6 +23,13 @@ export class CreateHostingDto {
   @IsString()
   @MaxLength(500)
   password?: string;
+
+  /** API token cPanel; quy ước khi cập nhật giống password. */
+  @IsOptional()
+  @IsString()
+  @Matches(/^\s*[\w-]*\s*$/, { message: 'API token chỉ gồm chữ, số, gạch ngang và gạch dưới' })
+  @MaxLength(200)
+  apiToken?: string;
 
   @IsOptional()
   @IsString()

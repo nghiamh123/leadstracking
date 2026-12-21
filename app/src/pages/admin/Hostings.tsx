@@ -23,6 +23,7 @@ interface HostingForm {
   loginUrl: string;
   username: string;
   password: string;
+  apiToken: string;
   note: string;
 }
 
@@ -32,6 +33,7 @@ const emptyForm: HostingForm = {
   loginUrl: "",
   username: "",
   password: "",
+  apiToken: "",
   note: "",
 };
 
@@ -180,6 +182,7 @@ export function AdminHostings() {
       loginUrl: h.loginUrl,
       username: h.username ?? "",
       password: "",
+      apiToken: "",
       note: h.note ?? "",
     });
     setShowFormPassword(false);
@@ -201,9 +204,10 @@ export function AdminHostings() {
         loginUrl: form.loginUrl.trim(),
         username: form.username,
         note: form.note,
+        // Để trống ô token/mật khẩu khi sửa = giữ nguyên cái đã lưu.
+        apiToken: form.apiToken.trim() || undefined,
       };
       if (editing) {
-        // Để trống ô mật khẩu khi sửa = giữ nguyên mật khẩu cũ.
         await hostingsApi.update(editing.id, form.password ? { ...data, password: form.password } : data);
         setPasswords((p) => {
           const next = { ...p };
@@ -462,6 +466,23 @@ export function AdminHostings() {
                 >
                   {showFormPassword ? <EyeSlash size={14} /> : <Eye size={14} />}
                 </button>
+              </span>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-medium uppercase tracking-wider text-muted">
+                API token cPanel (không bắt buộc)
+              </span>
+              <input
+                type="password"
+                value={form.apiToken}
+                onChange={(e) => setForm((f) => ({ ...f, apiToken: e.target.value }))}
+                autoComplete="off"
+                placeholder={editing?.hasApiToken ? "Để trống = giữ token cũ" : ""}
+                className={`${inputClass} font-mono text-xs`}
+              />
+              <span className="text-xs text-muted">
+                Cần khi tài khoản bật xác thực 2 lớp, để đo được dung lượng. Tạo trong cPanel → Security →
+                Manage API Tokens. Web dùng chung tài khoản chỉ cần lưu ở một dòng.
               </span>
             </label>
             <label className="flex flex-col gap-1">

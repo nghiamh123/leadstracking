@@ -19,6 +19,7 @@ export interface HostingAccount {
   note: string | null;
   /** Mật khẩu không bao giờ trả trong danh sách - xem qua hostingsApi.revealPassword. */
   hasPassword: boolean;
+  hasApiToken: boolean;
   website: { id: string; name: string; domain: string };
   /** null = link này không phải cPanel nên không đo được dung lượng. */
   storage: HostingStorage | null;

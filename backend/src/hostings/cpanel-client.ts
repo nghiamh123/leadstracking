@@ -13,13 +13,13 @@ export interface CpanelLogin {
   password: string;
 }
 
-/** Phiên đăng nhập, dùng được cho nhiều lần gọi; nhớ closeSession khi xong. */
+/** Quyền gọi API, dùng được cho nhiều lần gọi; nhớ closeSession khi xong. */
 export interface CpanelSession {
-  origin: string;
+  /** Đứng trước mọi đường dẫn; với phiên đăng nhập thì gồm cả mã "/cpsess1234567890". */
+  baseUrl: string;
   username: string;
-  /** VD "/cpsess1234567890" - đứng đầu mọi đường dẫn sau khi đăng nhập. */
-  token: string;
-  cookie: string;
+  headers: Record<string, string>;
+  via: 'password' | 'token';
 }
 
 export interface CpanelQuota {
@@ -38,6 +38,11 @@ export function cpanelOrigin(loginUrl: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** API token không cần đăng nhập, và là cách duy nhất chạy tự động khi tài khoản bật xác thực 2 lớp. */
+export function tokenSession(origin: string, username: string, apiToken: string): CpanelSession {
+  return { baseUrl: origin, username, headers: { Authorization: `cpanel ${username}:${apiToken}` }, via: 'token' };
 }
 
 /**
@@ -63,12 +68,13 @@ export async function openSession(login: CpanelLogin): Promise<CpanelSession> {
     .filter((c) => c.startsWith('cpsession='))
     .at(-1);
   if (!token || !cookie) throw new CpanelError('Hosting không trả về phiên đăng nhập');
-  return { origin: login.origin, username: login.username, token, cookie };
+  return { baseUrl: login.origin + token, username: login.username, headers: { Cookie: cookie }, via: 'password' };
 }
 
 /** Đăng xuất để không để lại phiên đang mở; lỗi ở đây không ảnh hưởng số liệu đã đo. */
 export async function closeSession(session: CpanelSession): Promise<void> {
-  await send(`${session.origin}${session.token}/logout/`, { headers: { Cookie: session.cookie } }).catch(() => null);
+  if (session.via === 'token') return;
+  await send(`${session.baseUrl}/logout/`, { headers: session.headers }).catch(() => null);
 }
 
 /** Dung lượng cả tài khoản: UAPI Quota::get_quota_info. */
@@ -155,13 +161,25 @@ async function api2(session: CpanelSession, module: string, func: string): Promi
 }
 
 async function request(session: CpanelSession, path: string): Promise<unknown> {
-  const res = await send(session.origin + session.token + path, {
-    headers: { Cookie: session.cookie, Accept: 'application/json' },
+  const res = await send(session.baseUrl + path, {
+    headers: { ...session.headers, Accept: 'application/json' },
   });
+  const badToken = 'Hosting không nhận API token: token sai, hết hạn hoặc đã bị xoá';
+  if (session.via === 'token' && (res.status === 401 || res.status === 403)) throw new CpanelError(badToken);
   if (!res.ok) throw new CpanelError(`Máy chủ hosting trả về lỗi ${res.status}`);
+  const text = await res.text().catch(() => '');
   try {
-    return await res.json();
+    return JSON.parse(text);
   } catch {
+    // cPanel trả trang web với mã 200 khi còn thiếu một bước xác thực, thay vì báo lỗi.
+    if (/<title>[^<]*Login Security/i.test(text)) {
+      throw new CpanelError(
+        session.via === 'token'
+          ? 'Hosting vẫn đòi mã xác thực 2 lớp dù đã dùng API token'
+          : 'Tài khoản bật xác thực 2 lớp: bấm Sửa để thêm API token cPanel',
+      );
+    }
+    if (session.via === 'token' && /<title>[^<]*Login/i.test(text)) throw new CpanelError(badToken);
     throw new CpanelError('Không đọc được dữ liệu hosting trả về');
   }
 }
