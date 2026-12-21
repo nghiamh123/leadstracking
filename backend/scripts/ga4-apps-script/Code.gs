@@ -16,8 +16,8 @@ const CONFIG = {
   // Số ngày lấy ở lần chạy đầu tiên (hàm backfill).
   backfillDays: 365,
 
-  // Chỉ những website đã thấy GA4 đo được lượt bấm liên hệ (xem scripts/ga4-survey). Website không có ở
-  // đây hiện "—" trên app, đúng nghĩa "chưa đo được", thay vì số 0 sai.
+  // Những website đã bật đo lượt bấm liên hệ trong GA4. Website chưa có lượt nào vẫn hiện "—" trên app
+  // (không phải số 0 sai) và tự chuyển sang số khi có lượt đầu tiên.
   // domain phải trùng tên miền của website trong Quản trị → Website.
   sites: [
     { domain: 'xuongquaviet.com', propertyId: '405603902' },
@@ -27,6 +27,11 @@ const CONFIG = {
     { domain: 'quatangsg.vn', propertyId: '370709895' },
     { domain: 'inogiftsaigon.vn', propertyId: '470707461' },
     { domain: 'sanxuatvali.vn', propertyId: '411943330' },
+    { domain: 'inostore.vn', propertyId: '366473674' },
+    { domain: 'gomkientrucviet.vn', propertyId: '366269067' },
+    { domain: 'sanxuatcaptuida.com', propertyId: '371179992' },
+    { domain: 'sanxuatlythuytinh.com', propertyId: '368035230' },
+    { domain: 'baobitienthanh.com', propertyId: '571212250' },
   ],
 };
 
@@ -99,9 +104,8 @@ function fetchSignals(site, rangeStart, rangeEnd) {
     dimensionFilter: { andGroup: { expressions: [ownHost, SIGNAL_FILTERS[type]] } },
     limit: ROW_LIMIT,
   }));
-  const { reports } = AnalyticsData.Properties.batchRunReports(
-    { requests },
-    `properties/${site.propertyId}`,
+  const { reports } = withRetry(() =>
+    AnalyticsData.Properties.batchRunReports({ requests }, `properties/${site.propertyId}`),
   );
   return types.flatMap((type, i) => toRows(type, reports[i]));
 }
@@ -128,6 +132,20 @@ function toRows(type, report) {
     };
   });
   return Object.values(byKey);
+}
+
+/** Google thỉnh thoảng trả 429/5xx khi hỏi nhiều website liền nhau: chờ 5, 10, 20 giây rồi thử lại. */
+function withRetry(call) {
+  const waits = [5, 10, 20];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return call();
+    } catch (err) {
+      const temporary = /\b(429|500|502|503)\b/.test(String(err.message || err).slice(0, 200));
+      if (!temporary || attempt >= waits.length) throw err;
+      Utilities.sleep(waits[attempt] * 1000);
+    }
+  }
 }
 
 function send(apiKey, payload) {
