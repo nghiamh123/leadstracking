@@ -25,6 +25,12 @@ export function formatDateShort(iso: string): string {
   return `${d}/${m}`;
 }
 
+/** Nhãn ngày cho biểu đồ: thêm năm khi dữ liệu kéo qua nhiều năm (03/01/26), không thì chỉ dd/mm. */
+export function chartDateFormatter(data: { date: string }[]): (iso: string) => string {
+  const multiYear = data.length > 0 && data[0].date.slice(0, 4) !== data[data.length - 1].date.slice(0, 4);
+  return (iso) => (multiYear ? `${formatDateShort(iso)}/${iso.slice(2, 4)}` : formatDateShort(iso));
+}
+
 export function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString("vi-VN", {
     day: "2-digit",

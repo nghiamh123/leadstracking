@@ -21,6 +21,10 @@ function setup() {
         { websiteId: 'w2', date: d('2026-11-01'), clicks: 5 },
         { websiteId: 'w1', date: d('2026-11-03'), clicks: 7 },
       ]),
+      groupBy: vi.fn().mockResolvedValue([
+        { websiteId: 'w1', _min: { date: d('2026-11-01') } },
+        { websiteId: 'w2', _min: { date: d('2026-11-01') } },
+      ]),
     },
     lead: {
       count: vi.fn().mockResolvedValue(20),
@@ -137,6 +141,38 @@ describe('DashboardService', () => {
     expect(res[2]).toEqual({ date: '2026-11-03', clicks: 0, leads: 0, orders: 0 });
   });
 
+  it('trend: khoảng chọn dài hơn dữ liệu đang có thì cắt cả các ngày đầu', async () => {
+    const { service } = setup();
+    const res = await service.trend(sales, { start: '2025-08-01', end: '2026-11-05', websiteId: 'w1' });
+    expect(res.map((p) => p.date)).toEqual(['2026-11-01', '2026-11-02', '2026-11-03']);
+  });
+
+  it('trend: Lead cũ hơn ngày GSC đầu tiên thì vẫn hiện, traffic ngày đó = null', async () => {
+    const { service, prisma } = setup();
+    prisma.lead.findMany.mockResolvedValue([{ date: d('2026-10-30') }]);
+    const res = await service.trend(sales, { start: '2026-10-01', end: '2026-11-03', websiteId: 'w1' });
+    expect(res[0]).toEqual({ date: '2026-10-30', clicks: null, leads: 1, orders: 0 });
+    expect(res[2]).toMatchObject({ date: '2026-11-01', clicks: 15 });
+  });
+
+  it('trend: ngày đầu khoảng không có click nhưng đã có số liệu từ trước thì là 0, không bị cắt', async () => {
+    const { service, prisma } = setup();
+    prisma.gscDailyTraffic.groupBy.mockResolvedValue([{ websiteId: 'w1', _min: { date: d('2026-08-17') } }]);
+    const res = await service.trend(sales, { start: '2026-10-31', end: '2026-11-03', websiteId: 'w1' });
+    expect(res[0]).toEqual({ date: '2026-10-31', clicks: 0, leads: 0, orders: 0 });
+  });
+
+  it('trendByWebsite: website có dữ liệu muộn hơn thì đường của nó bắt đầu muộn hơn', async () => {
+    const { service, prisma } = setup();
+    prisma.gscDailyTraffic.groupBy.mockResolvedValue([
+      { websiteId: 'w1', _min: { date: d('2026-10-31') } },
+      { websiteId: 'w2', _min: { date: d('2026-11-01') } },
+    ]);
+    const res = await service.trendByWebsite({ start: '2025-08-01', end: '2026-11-03' });
+    expect(res.data[0]).toEqual({ date: '2026-10-31', w1: 0, w2: null });
+    expect(res.data[1]).toEqual({ date: '2026-11-01', w1: 10, w2: 5 });
+  });
+
   it('trendByWebsite: dừng ở ngày muộn nhất mà có website còn dữ liệu', async () => {
     const { service } = setup();
     const res = await service.trendByWebsite({ start: '2026-11-01', end: '2026-11-06' });
@@ -180,7 +216,20 @@ describe('DashboardService', () => {
     expect(all.signals).toEqual({ total: 3 });
 
     const one = await service.overview(sales, { ...range, websiteId: 'w1', prevStart: '2026-10-29', prevEnd: '2026-10-31' });
+    expect(one.trafficSince).toBeNull();
     expect(one.trendByWebsite).toBeNull();
     expect(one.trend).toHaveLength(3);
+  });
+
+  it('overview: trả ngày đầu tiên có traffic để biết kỳ trước có so sánh được không', async () => {
+    const { service, prisma } = setup();
+    for (const model of [prisma.lead, prisma.order]) {
+      Object.assign(model, { groupBy: vi.fn().mockResolvedValue([]) });
+    }
+    prisma.gscDailyTraffic.groupBy.mockImplementation((args: { _min?: unknown }) =>
+      Promise.resolve(args._min ? [{ websiteId: 'w1', _min: { date: d('2026-08-17') } }] : []),
+    );
+    const res = await service.overview(sales, { ...range, prevStart: '2026-10-29', prevEnd: '2026-10-31' });
+    expect(res.trafficSince).toBe('2026-08-17');
   });
 });

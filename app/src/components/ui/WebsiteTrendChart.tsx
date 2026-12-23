@@ -8,7 +8,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { formatDateShort, formatNumber } from "../../lib/format";
+import { chartDateFormatter, formatNumber } from "../../lib/format";
 import type { WebsiteTrendPoint } from "../../lib/api";
 
 const COLORS = [
@@ -43,6 +43,8 @@ export function WebsiteTrendChart({
   const shown = visible ?? new Set(defaultVisible.length ? defaultVisible : websites.map((w) => w.id));
   const hidden = new Set(websites.filter((w) => !shown.has(w.id)).map((w) => w.id));
 
+  const formatDay = chartDateFormatter(data);
+
   function toggle(id: string) {
     const next = new Set(shown);
     if (next.has(id)) next.delete(id);
@@ -75,7 +77,7 @@ export function WebsiteTrendChart({
           <CartesianGrid stroke="#E3E6EF" vertical={false} />
           <XAxis
             dataKey="date"
-            tickFormatter={formatDateShort}
+            tickFormatter={formatDay}
             tick={{ fontSize: 11, fill: "#6B7390" }}
             axisLine={{ stroke: "#E3E6EF" }}
             tickLine={false}
@@ -95,7 +97,7 @@ export function WebsiteTrendChart({
               fontSize: 12,
               boxShadow: "none",
             }}
-            labelFormatter={(v) => formatDateShort(String(v))}
+            labelFormatter={(v) => formatDay(String(v))}
             formatter={(value) => (value == null ? "–" : formatNumber(Number(value)))}
           />
           {websites

@@ -223,7 +223,7 @@ export interface DashboardSummary {
 }
 export interface TrendPoint {
   date: string;
-  /** null = sau ngày GSC cuối cùng (Search Console trễ 1-2 ngày). */
+  /** null = ngoài khoảng có số liệu GSC (trước ngày đầu tiên, hoặc sau ngày cuối vì GSC trả trễ). */
   clicks: number | null;
   leads: number;
   orders: number;
@@ -268,6 +268,8 @@ export interface SignalReport {
 export interface DashboardOverview {
   summary: DashboardSummary;
   previous: DashboardSummary;
+  /** Ngày đầu tiên có số liệu traffic (YYYY-MM-DD); null = chưa có số liệu nào. */
+  trafficSince: string | null;
   /** Chỉ có khi lọc theo 1 website. */
   trend: TrendPoint[] | null;
   /** Chỉ có khi xem tất cả website. */
