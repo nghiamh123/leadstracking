@@ -5,26 +5,23 @@ import { FunnelChart } from "../components/ui/FunnelChart";
 import { TrendChart } from "../components/ui/TrendChart";
 import { WebsiteTrendChart } from "../components/ui/WebsiteTrendChart";
 import { Select } from "../components/ui/Select";
+import { DateRangePicker } from "../components/ui/DateRangePicker";
 import { SignalsPanel } from "../components/ui/SignalsPanel";
 import { useWebsites, useUsers } from "../lib/hooks";
 import { useSession } from "../lib/session";
 import { TodayTasks } from "../components/followups/TodayTasks";
 import { dashboardApi, type DashboardSummary, type WebsiteTrendResponse } from "../lib/api";
 import { useQuery } from "../lib/queryCache";
-import {
-  previousRange,
-  rangePresetLabels,
-  resolveRange,
-  type RangePreset,
-} from "../lib/dateRange";
-import { formatNumber, formatPercent } from "../lib/format";
+import { previousRange, resolveRange, type DateRange, type RangePreset } from "../lib/dateRange";
+import { formatDate, formatNumber, formatPercent } from "../lib/format";
 
 function pct(a: number, b: number) {
   return b === 0 ? 0 : (a / b) * 100;
 }
 
-function deltaPct(current: number, prev: number) {
-  if (prev === 0) return current === 0 ? 0 : 100;
+/** undefined = kỳ trước bằng 0, không tính được % (chọn khoảng dài thì hay gặp vì chưa có dữ liệu cũ). */
+function deltaPct(current: number, prev: number): number | undefined {
+  if (prev === 0) return current === 0 ? 0 : undefined;
   return ((current - prev) / prev) * 100;
 }
 
@@ -48,9 +45,12 @@ export function Dashboard() {
       ? null
       : (websites.find((w) => w.domain === DEFAULT_WEBSITE_DOMAIN)?.id ?? "all"));
   const [repId, setRepId] = useState("all");
-  const [preset, setPreset] = useState<RangePreset>("30d");
+  const [{ preset, custom }, setRange] = useState<{ preset: RangePreset; custom: DateRange | null }>({
+    preset: "30d",
+    custom: null,
+  });
 
-  const { start, end, days } = resolveRange(preset);
+  const { start, end, days } = resolveRange(preset, custom);
   const prevRange = previousRange(start, days);
   const filters = {
     start,
@@ -70,6 +70,10 @@ export function Dashboard() {
   const trendData = overview?.trend ?? [];
   const trendByWebsite = overview?.trendByWebsite ?? emptyWebsiteTrend;
   const websiteRows = overview?.byWebsite ?? [];
+
+  // Kỳ trước nằm (một phần) ở trước ngày bắt đầu có traffic thì % tăng giảm là số ảo: không hiện.
+  const trafficSince = overview?.trafficSince ?? null;
+  const trafficComparable = !!trafficSince && prevRange.start >= trafficSince;
 
   // Chỉ thêm tầng Tín hiệu khi đã có website đo được; tỷ lệ chỉ đúng khi mọi website đang xem
   // đều đã gắn và đã đo suốt khoảng thời gian chọn.
@@ -109,20 +113,6 @@ export function Dashboard() {
           ))}
         </Select>
         <Select
-          label="Khoảng thời gian"
-          value={preset}
-          onChange={(e) => setPreset(e.target.value as RangePreset)}
-          className="w-full sm:w-40"
-        >
-          {(Object.keys(rangePresetLabels) as RangePreset[])
-            .filter((p) => p !== "custom")
-            .map((p) => (
-              <option key={p} value={p}>
-                {rangePresetLabels[p]}
-              </option>
-            ))}
-        </Select>
-        <Select
           label="Sales phụ trách"
           value={repId}
           onChange={(e) => setRepId(e.target.value)}
@@ -143,6 +133,17 @@ export function Dashboard() {
           <DownloadSimple size={16} />
           Xuất Excel
         </button>
+
+        <DateRangePicker
+          preset={preset}
+          range={{ start, end }}
+          onChange={(p, c) => setRange({ preset: p, custom: c })}
+        />
+        {trafficSince && start < trafficSince && (
+          <p className="w-full text-xs text-muted">
+            Traffic mới có dữ liệu từ {formatDate(trafficSince)}, các ngày trước đó không được tính.
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -150,7 +151,7 @@ export function Dashboard() {
           index={0}
           label="Tổng Traffic"
           value={formatNumber(current.clicks)}
-          delta={deltaPct(current.clicks, previous.clicks)}
+          delta={trafficComparable ? deltaPct(current.clicks, previous.clicks) : undefined}
         />
         <KpiCard
           index={1}

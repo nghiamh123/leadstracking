@@ -23,13 +23,20 @@ function listDates(start: string, end: string): string[] {
 }
 
 /**
- * Search Console trả số liệu trễ 1-2 ngày: không cắt thì các ngày cuối khoảng chọn
- * (chưa có dữ liệu) bị vẽ thành 0, đường biểu đồ cắm xuống. Cắt danh sách ngày tới
- * ngày muộn nhất còn dữ liệu; khoảng chọn không có dữ liệu nào thì giữ nguyên.
+ * Chỉ giữ các ngày nằm trong khoảng có dữ liệu, không thì những ngày chưa có số bị vẽ thành 0:
+ * cuối khoảng vì Search Console trả trễ vài ngày, đầu khoảng vì chọn dài hơn (vd 16 tháng) số
+ * liệu đang lưu. Khoảng chọn không có dữ liệu nào thì giữ nguyên.
  */
-function trimToLastData(dates: string[], lastDataDate: string | undefined): string[] {
-  if (!lastDataDate) return dates;
-  return dates.filter((date) => date <= lastDataDate);
+function trimToData(dates: string[], first: string | undefined, last: string | undefined): string[] {
+  if (!last) return dates;
+  return dates.filter((date) => date <= last && (!first || date >= first));
+}
+
+/** Ngày (YYYY-MM-DD) sớm nhất trong các danh sách. */
+function earliestDate(...lists: Iterable<string>[]): string | undefined {
+  let min: string | undefined;
+  for (const list of lists) for (const date of list) if (!min || date < min) min = date;
+  return min;
 }
 
 /** Ngày (YYYY-MM-DD) muộn nhất trong các danh sách; so sánh chuỗi ISO là đủ. */
@@ -57,7 +64,8 @@ export class DashboardService {
 
   async trend(user: JwtPayload, query: DashboardQuery) {
 
-    const [traffic, leads, orders] = await Promise.all([
+    const [sinceBySite, traffic, leads, orders] = await Promise.all([
+      this.trafficSinceBySite(query.websiteId),
       this.prisma.gscDailyTraffic.findMany({
         where: {
           websiteId: query.websiteId,
@@ -80,14 +88,20 @@ export class DashboardService {
     const leadsByDate = sumByDate(leads, () => 1);
     const ordersByDate = sumByDate(orders, () => 1);
     const lastTrafficDate = latestDate(clicksByDate.keys());
-    const dates = trimToLastData(
+    const trafficSince = earliestDate(sinceBySite.values());
+    const dates = trimToData(
       listDates(query.start, query.end),
+      // Chưa có GSC thì không cắt đầu: ngày không có Lead/Đơn là số 0 thật.
+      trafficSince && earliestDate([trafficSince], leadsByDate.keys(), ordersByDate.keys()),
       latestDate(clicksByDate.keys(), leadsByDate.keys(), ordersByDate.keys()),
     );
     return dates.map((date) => ({
       date,
-      // Sau ngày GSC cuối cùng (Lead/Đơn mới hơn) thì để null: đường traffic dừng lại thay vì rơi về 0.
-      clicks: lastTrafficDate && date > lastTrafficDate ? null : (clicksByDate.get(date) ?? 0),
+      // Ngoài khoảng có số liệu GSC (Lead/Đơn cũ hoặc mới hơn) thì để null: đường traffic ngắt thay vì rơi về 0.
+      clicks:
+        (lastTrafficDate && date > lastTrafficDate) || (trafficSince && date < trafficSince)
+          ? null
+          : (clicksByDate.get(date) ?? 0),
       leads: leadsByDate.get(date) ?? 0,
       orders: ordersByDate.get(date) ?? 0,
     }));
@@ -95,7 +109,8 @@ export class DashboardService {
 
   /** Traffic theo ngày, tách riêng từng website (dùng cho chart nhiều đường khi xem "Tất cả website"). */
   async trendByWebsite(query: { start: string; end: string }) {
-    const [websites, traffic] = await Promise.all([
+    const [sinceBySite, websites, traffic] = await Promise.all([
+      this.trafficSinceBySite(),
       this.prisma.website.findMany({
         orderBy: { name: 'asc' },
         select: { id: true, name: true, domain: true },
@@ -114,13 +129,19 @@ export class DashboardService {
       clicks.set(key, (clicks.get(key) ?? 0) + t.clicks);
       if (date > (lastDateBySite.get(t.websiteId) ?? '')) lastDateBySite.set(t.websiteId, date);
     }
-    const dates = trimToLastData(listDates(query.start, query.end), latestDate(lastDateBySite.values()));
+    const dates = trimToData(
+      listDates(query.start, query.end),
+      earliestDate(sinceBySite.values()),
+      latestDate(lastDateBySite.values()),
+    );
     const data = dates.map((date) => {
       const row: Record<string, string | number | null> = { date };
       for (const site of websites) {
+        const since = sinceBySite.get(site.id);
         const last = lastDateBySite.get(site.id);
-        // Website có dữ liệu tới ngày sớm hơn các website khác: dừng đường ở ngày cuối của nó.
-        row[site.id] = last && date > last ? null : (clicks.get(`${site.id}|${date}`) ?? 0);
+        // Mỗi website chỉ vẽ trong khoảng có dữ liệu của chính nó (bắt đầu trễ hoặc dừng sớm hơn site khác).
+        const outside = (last && date > last) || (since && date < since);
+        row[site.id] = outside ? null : (clicks.get(`${site.id}|${date}`) ?? 0);
       }
       return row;
     });
@@ -180,15 +201,27 @@ export class DashboardService {
    */
   async overview(user: JwtPayload, query: DashboardQuery & { prevStart: string; prevEnd: string }) {
     const { prevStart, prevEnd, ...current } = query;
-    const [summary, previous, trend, trendByWebsite, byWebsite, signals] = await Promise.all([
+    const [summary, previous, trend, trendByWebsite, byWebsite, signals, sinceBySite] = await Promise.all([
       this.summary(user, current),
       this.summary(user, { ...current, start: prevStart, end: prevEnd }),
       current.websiteId ? this.trend(user, current) : null,
       current.websiteId ? null : this.trendByWebsite(current),
       this.byWebsite(user, { start: current.start, end: current.end, salesRepId: current.salesRepId }),
       this.signals.report(current),
+      this.trafficSinceBySite(current.websiteId),
     ]);
-    return { summary, previous, trend, trendByWebsite, byWebsite, signals };
+    const trafficSince = earliestDate(sinceBySite.values()) ?? null;
+    return { summary, previous, trafficSince, trend, trendByWebsite, byWebsite, signals };
+  }
+
+  /** Ngày đầu tiên có số liệu GSC của từng website (website chưa có số liệu thì không có trong Map). */
+  private async trafficSinceBySite(websiteId?: string): Promise<Map<string, string>> {
+    const rows = await this.prisma.gscDailyTraffic.groupBy({
+      by: ['websiteId'],
+      where: { websiteId },
+      _min: { date: true },
+    });
+    return new Map(rows.flatMap((r) => (r._min.date ? [[r.websiteId, r._min.date.toISOString().slice(0, 10)]] : [])));
   }
 
   private sumClicks(query: DashboardQuery) {

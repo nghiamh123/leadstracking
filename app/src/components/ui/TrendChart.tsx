@@ -8,7 +8,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { formatDateShort, formatNumber } from "../../lib/format";
+import { chartDateFormatter, formatNumber } from "../../lib/format";
 
 export interface TrendPoint {
   date: string;
@@ -18,13 +18,14 @@ export interface TrendPoint {
 }
 
 export function TrendChart({ data }: { data: TrendPoint[] }) {
+  const formatDay = chartDateFormatter(data);
   return (
     <ResponsiveContainer width="100%" height={280}>
       <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
         <CartesianGrid stroke="#E3E6EF" vertical={false} />
         <XAxis
           dataKey="date"
-          tickFormatter={formatDateShort}
+          tickFormatter={formatDay}
           tick={{ fontSize: 11, fill: "#6B7390" }}
           axisLine={{ stroke: "#E3E6EF" }}
           tickLine={false}
@@ -53,7 +54,7 @@ export function TrendChart({ data }: { data: TrendPoint[] }) {
             fontSize: 12,
             boxShadow: "none",
           }}
-          labelFormatter={(v) => formatDateShort(String(v))}
+          labelFormatter={(v) => formatDay(String(v))}
         />
         <Legend
           wrapperStyle={{ fontSize: 12, paddingTop: 12 }}
